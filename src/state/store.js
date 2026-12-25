@@ -28,8 +28,10 @@ function loadState() {
 function persistState() {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    return true;
   } catch {
-    // 忽略隐私模式或配额不足异常，保证界面运行不中断
+    // 隐私模式或壁纸图片超出 localStorage 配额时保持内存可用，避免界面中断
+    return false;
   }
 }
 

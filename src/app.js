@@ -8,6 +8,8 @@ import { renderDashboardView } from './ui/dashboardView.js';
 import { renderRollCallView } from './ui/rollCallView.js';
 import { renderScheduleView } from './ui/scheduleView.js';
 import { renderStudyView } from './ui/studyView.js';
+import { WALLPAPER_PRESETS, openAppearanceDialog } from './ui/appearanceModal.js';
+import { openAiAssistantDialog } from './ui/aiAssistantModal.js';
 import { escapeHtml, showToast } from './ui/toast.js';
 
 let activeTab = 'dashboard';
@@ -16,6 +18,8 @@ let pendingRouteParams = {};
 const appMain = document.getElementById('app-main');
 const brandSubtitle = document.getElementById('brand-subtitle');
 const themeToggleBtn = document.getElementById('theme-toggle-btn');
+const appearanceBtn = document.getElementById('appearance-btn');
+const aiAssistantBtn = document.getElementById('ai-assistant-btn');
 
 const actions = {
   navigate(tab, params = {}) {
@@ -24,7 +28,13 @@ const actions = {
     renderCurrentView();
     window.scrollTo({ top: 0, behavior: 'smooth' });
   },
-  updateState
+  updateState,
+  openAppearance() {
+    openAppearanceDialog({ state: getState(), actions });
+  },
+  openAiAssistant(initialTab = 'notice') {
+    openAiAssistantDialog({ state: getState(), actions, initialTab });
+  }
 };
 
 function applyTheme(theme) {
@@ -32,6 +42,31 @@ function applyTheme(theme) {
   if (themeToggleBtn) {
     themeToggleBtn.textContent = theme === 'dark' ? '☀️' : '🌙';
   }
+}
+
+function applyWallpaper(wallpaper) {
+  const wp = wallpaper || {};
+  const isEnabled = (wp.type === 'preset' && WALLPAPER_PRESETS[wp.presetId]) || (wp.type === 'image' && wp.dataUrl);
+  const root = document.documentElement;
+
+  if (!isEnabled) {
+    document.body.setAttribute('data-wallpaper', 'off');
+    root.style.removeProperty('--wp-bg');
+    root.style.removeProperty('--wp-overlay');
+    root.style.removeProperty('--wp-card-alpha');
+    root.style.removeProperty('--wp-blur');
+    return;
+  }
+
+  document.body.setAttribute('data-wallpaper', 'on');
+  const bgValue = wp.type === 'image'
+    ? `url("${wp.dataUrl}") center / cover no-repeat`
+    : WALLPAPER_PRESETS[wp.presetId].css;
+
+  root.style.setProperty('--wp-bg', bgValue);
+  root.style.setProperty('--wp-overlay', String(wp.overlayOpacity ?? 0.25));
+  root.style.setProperty('--wp-card-alpha', String(wp.cardOpacity ?? 0.88));
+  root.style.setProperty('--wp-blur', `${Math.round(Number(wp.blurPx ?? 12))}px`);
 }
 
 function updateNavActive() {
@@ -43,6 +78,7 @@ function updateNavActive() {
 function renderCurrentView() {
   const state = getState();
   applyTheme(state.theme);
+  applyWallpaper(state.wallpaper);
   updateNavActive();
 
   if (brandSubtitle) {
@@ -148,6 +184,14 @@ themeToggleBtn?.addEventListener('click', () => {
   updateState((draft) => {
     draft.theme = draft.theme === 'dark' ? 'light' : 'dark';
   });
+});
+
+appearanceBtn?.addEventListener('click', () => {
+  actions.openAppearance();
+});
+
+aiAssistantBtn?.addEventListener('click', () => {
+  actions.openAiAssistant('notice');
 });
 
 subscribe(() => {

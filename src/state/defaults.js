@@ -276,6 +276,55 @@ export function buildDefaultState(nowDate = new Date()) {
     focusMinutesByCourse: {
       c_ds: 50,
       c_math: 25
+    },
+    // 重要日程与随身物品主动提醒数据
+    importantEvents: [
+      {
+        id: 'evt_demo_exam',
+        title: '高等数学(上) 期中随堂测验',
+        date: addDays(today, 1),
+        time: '10:00',
+        location: '博学楼B105',
+        category: 'exam',
+        requiredItems: ['身份证', '学生证', '2B铅笔与橡皮', '黑色签字笔'],
+        notes: '提前15分钟到场，禁止携带编程计算器',
+        done: false
+      },
+      {
+        id: 'evt_demo_lab',
+        title: '软件工程实验答辩',
+        date: addDays(today, 4),
+        time: '14:00',
+        location: '实验楼C401',
+        category: 'lab',
+        requiredItems: ['学生证', '实验报告', 'U盘/充电线'],
+        notes: '拷贝演示PPT与源码备份',
+        done: false
+      }
+    ],
+    packingItems: [
+      { id: 'pack_demo_1', name: '校园卡', trigger: 'always' },
+      { id: 'pack_demo_2', name: '折叠伞', trigger: 'rain' },
+      { id: 'pack_demo_3', name: '薄外套', trigger: 'cold' }
+    ],
+    checkedPackingToday: {
+      date: today,
+      names: []
+    },
+    weather: {
+      city: '合肥',
+      lat: 31.8206,
+      lon: 117.2272,
+      cached: null,
+      manualMode: null
+    },
+    wallpaper: {
+      type: 'none',
+      presetId: 'aurora',
+      dataUrl: '',
+      overlayOpacity: 0.25,
+      cardOpacity: 0.88,
+      blurPx: 12
     }
   };
 }

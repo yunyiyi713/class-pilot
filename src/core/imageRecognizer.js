@@ -335,3 +335,74 @@ export async function recognizeImageWithLocalOcr({ dataUrl, mode, onProgress }) 
 
   return { items, rawText };
 }
+
+/**
+ * 使用已配置的 BYOK 大模型从群通知文本中提取重要日程与必带物品
+ */
+export async function extractEventsWithAi({ text, apiConfig }) {
+  const cleanText = String(text || '').trim();
+  if (!cleanText) {
+    throw new Error('请先粘贴群通知或日程文本');
+  }
+  const baseUrl = String(apiConfig?.baseUrl || '').trim();
+  const model = String(apiConfig?.model || '').trim();
+  const apiKey = String(apiConfig?.apiKey || '').trim();
+  if (!baseUrl || !model || !apiKey) {
+    throw new Error('未配置 API Key');
+  }
+
+  const today = new Date().toISOString().slice(0, 10);
+  const prompt = [
+    `今天是 ${today}。请从以下校园/班级通知文本中提取所有重要日程和需要携带的物品，严格只返回 JSON 对象（不要任何多余说明）：`,
+    '{"events":[{"title":"标题","date":"YYYY-MM-DD","time":"HH:mm或空字符串","location":"地点或空字符串","category":"exam|lab|interview|travel|activity|other","requiredItems":["物品1","物品2"],"notes":"原文摘要"}],"extraItems":["其他需提醒物品"]}',
+    '规则：如果是考试/测验默认补充身份证、学生证；若原文明确提到要带什么，必须放进 requiredItems。',
+    '通知文本如下：',
+    cleanText
+  ].join('\n');
+
+  const response = await fetch(baseUrl, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${apiKey}`
+    },
+    body: JSON.stringify({
+      model,
+      temperature: 0.1,
+      messages: [{ role: 'user', content: prompt }]
+    })
+  });
+
+  if (!response.ok) {
+    const errText = await response.text().catch(() => '');
+    throw new Error(`AI 请求失败（HTTP ${response.status}）：${errText.slice(0, 100) || '请检查网络或 API Key'}`);
+  }
+
+  const result = await response.json();
+  const content = result?.choices?.[0]?.message?.content;
+  const replyText = Array.isArray(content)
+    ? content.map((part) => part?.text || '').join('\n')
+    : String(content || '');
+
+  const parsed = extractJsonFromModelText(replyText);
+  const rawEvents = Array.isArray(parsed) ? parsed : (Array.isArray(parsed?.events) ? parsed.events : []);
+  const events = rawEvents
+    .filter((item) => item && String(item.title || '').trim())
+    .map((item, idx) => ({
+      id: `evt_ai_${Date.now()}_${idx}`,
+      title: String(item.title).trim(),
+      date: /^\d{4}-\d{2}-\d{2}$/.test(String(item.date || '')) ? item.date : today,
+      time: /^\d{2}:\d{2}$/.test(String(item.time || '')) ? item.time : '',
+      location: String(item.location || '').trim(),
+      category: ['exam', 'lab', 'interview', 'travel', 'activity', 'other'].includes(item.category) ? item.category : 'other',
+      requiredItems: Array.isArray(item.requiredItems) ? item.requiredItems.map((s) => String(s).trim()).filter(Boolean) : [],
+      notes: String(item.notes || cleanText.slice(0, 80)).trim(),
+      done: false
+    }));
+
+  const extraItems = Array.isArray(parsed?.extraItems)
+    ? parsed.extraItems.map((s) => String(s).trim()).filter(Boolean)
+    : [];
+
+  return { events, extraItems, rawText: replyText };
+}

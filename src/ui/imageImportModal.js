@@ -149,32 +149,35 @@ export function openImageImportDialog({ mode, state, actions }) {
 
       ${engine === 'vision' ? `
         <details class="config-panel" ${!visionConfig.apiKey ? 'open' : ''}>
-          <summary>视觉模型 API 配置（仅存本地浏览器，不上传任何第三方服务器）</summary>
+          <summary>${visionConfig.apiKey ? '视觉模型已配置（Key 仅存本地浏览器）' : '2 步配置免费视觉模型 API Key（仅存本机）'}</summary>
           <div class="view-stack" style="gap:8px;margin-top:10px;">
             <div class="field">
-              <label for="vis-preset">服务商预设</label>
+              <label for="vis-preset">第 1 步：选择服务商预设</label>
               <select class="select" id="vis-preset">
                 ${Object.entries(VISION_PRESETS).map(([key, info]) => `<option value="${key}" ${visionConfig.preset === key ? 'selected' : ''}>${escapeHtml(info.label)}</option>`).join('')}
               </select>
             </div>
-            <div class="grid-2" style="gap:8px;">
-              <div class="field">
-                <label for="vis-url">Base URL</label>
-                <input class="input" id="vis-url" value="${escapeHtml(visionConfig.baseUrl)}">
-              </div>
-              <div class="field">
-                <label for="vis-model">Model</label>
-                <input class="input" id="vis-model" value="${escapeHtml(visionConfig.model)}">
-              </div>
-            </div>
             <div class="field">
-              <label for="vis-key">API Key</label>
+              <label for="vis-key">第 2 步：粘贴 API Key</label>
               <div class="row-actions" style="flex-wrap:nowrap;">
                 <input class="input" id="vis-key" type="password" placeholder="粘贴你的 API Key（如智谱免费额度 Key）" value="${escapeHtml(visionConfig.apiKey)}">
-                <button class="btn btn-sm" id="vis-save-cfg" type="button">保存</button>
+                <button class="btn btn-sm btn-primary" id="vis-save-cfg" type="button">保存</button>
                 <button class="btn btn-sm btn-danger" id="vis-clear-cfg" type="button">清除</button>
               </div>
             </div>
+            <details style="font-size:12px;">
+              <summary style="cursor:pointer;color:var(--text-muted);">高级设置（自定义 Base URL 与 Model）</summary>
+              <div class="grid-2" style="gap:8px;margin-top:8px;">
+                <div class="field">
+                  <label for="vis-url">Base URL</label>
+                  <input class="input" id="vis-url" value="${escapeHtml(visionConfig.baseUrl)}">
+                </div>
+                <div class="field">
+                  <label for="vis-model">Model</label>
+                  <input class="input" id="vis-model" value="${escapeHtml(visionConfig.model)}">
+                </div>
+              </div>
+            </details>
           </div>
         </details>
       ` : `

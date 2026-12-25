@@ -1192,3 +1192,217 @@ dialog.modal::backdrop {
     bottom: 24px;
   }
 }
+
+/* 顶部 AI 按钮 */
+.ai-header-btn {
+  background: linear-gradient(135deg, rgba(37, 99, 235, 0.14), rgba(124, 58, 237, 0.14));
+  border-color: rgba(37, 99, 235, 0.35);
+  color: var(--primary);
+  font-weight: 700;
+}
+
+/* 全站壁纸背景层与遮罩层 */
+body[data-wallpaper="on"] {
+  position: relative;
+  background: transparent;
+}
+
+body[data-wallpaper="on"]::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: -2;
+  background: var(--wp-bg);
+  background-size: cover;
+  background-position: center;
+}
+
+body[data-wallpaper="on"]::after {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  background: rgba(15, 23, 42, var(--wp-overlay, 0.25));
+  pointer-events: none;
+}
+
+body[data-wallpaper="on"] .card,
+body[data-wallpaper="on"] .stat-box,
+body[data-wallpaper="on"] .app-header,
+body[data-wallpaper="on"] .bottom-nav {
+  background: color-mix(in srgb, var(--surface) calc(var(--wp-card-alpha, 0.88) * 100%), transparent);
+  backdrop-filter: blur(var(--wp-blur, 12px));
+  -webkit-backdrop-filter: blur(var(--wp-blur, 12px));
+}
+
+body[data-wallpaper="on"] .hero-card {
+  background: linear-gradient(135deg, rgba(37, 99, 235, 0.9), rgba(8, 145, 178, 0.88));
+}
+
+/* 状态说明条（透明交代本地/AI/天气来源） */
+.status-banner {
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  font-size: 12.5px;
+  line-height: 1.45;
+  border: 1px solid var(--border);
+}
+
+.status-banner-info {
+  background: var(--primary-soft);
+  border-color: color-mix(in srgb, var(--primary) 28%, var(--border));
+  color: var(--text);
+}
+
+.status-banner-ok {
+  background: var(--present-soft);
+  border-color: color-mix(in srgb, var(--present) 32%, var(--border));
+  color: var(--text);
+}
+
+/* 壁纸预设选择网格 */
+.wp-preset-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.wp-preset-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 6px;
+  border-radius: var(--radius-sm);
+  border: 2px solid var(--border);
+  background: var(--surface);
+}
+
+.wp-preset-card.active {
+  border-color: var(--primary);
+}
+
+.wp-swatch {
+  width: 100%;
+  height: 44px;
+  border-radius: 7px;
+  display: grid;
+  place-items: center;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.wp-swatch-none {
+  background: var(--surface-subtle);
+  border: 1px dashed var(--border);
+}
+
+.wp-name {
+  font-size: 12px;
+  font-weight: 600;
+}
+
+/* 天气条与出门清单 */
+.weather-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.weather-main {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.weather-info {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.weather-icon {
+  font-size: 28px;
+  line-height: 1;
+}
+
+.weather-temp {
+  font-size: 20px;
+  font-weight: 800;
+  line-height: 1.2;
+}
+
+.weather-city-form {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.tag-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  align-items: center;
+}
+
+.urgent-event-banner {
+  background: var(--absent-soft);
+  border: 1px solid color-mix(in srgb, var(--absent) 35%, var(--border));
+  border-radius: var(--radius-sm);
+  padding: 10px 12px;
+  margin-bottom: 10px;
+  font-size: 13px;
+}
+
+.packing-item {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--surface-subtle);
+}
+
+.packing-item.checked {
+  opacity: 0.6;
+}
+
+.packing-item.checked .packing-name {
+  text-decoration: line-through;
+}
+
+.packing-check-label {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  cursor: pointer;
+  flex: 1;
+  min-width: 0;
+}
+
+.packing-name {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.packing-reason {
+  font-size: 11.5px;
+  color: var(--text-muted);
+  margin-top: 2px;
+}
+
+.badge-weather {
+  background: var(--leave-soft);
+  color: var(--leave);
+}
+
+@media (max-width: 640px) {
+  .wp-preset-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
