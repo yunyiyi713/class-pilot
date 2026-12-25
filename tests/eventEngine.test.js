@@ -148,3 +148,25 @@ test('analyzeWeatherAdvice 正确判断带伞与添衣阈值', () => {
   assert.equal(cold.needsUmbrella, false);
   assert.equal(cold.needsWarmClothes, true);
 });
+
+test('parseEventsFromText 支持口语中文时间、简称教室与无标点物品拆分', () => {
+  const baseDate = new Date('2026-12-25T10:00:00');
+  const events = parseEventsFromText(
+    '周五下午两点半教二301考高数带学生证计算器\n明早八点科教楼A302软件工程实验答辩，记得带U盘和实验报告',
+    baseDate
+  );
+
+  assert.equal(events.length, 2);
+  assert.equal(events[0].category, 'exam');
+  assert.equal(events[0].time, '14:30');
+  assert.equal(events[0].location, '教二301');
+  assert.ok(events[0].requiredItems.includes('学生证'));
+  assert.ok(events[0].requiredItems.includes('计算器'));
+
+  assert.equal(events[1].date, '2026-12-26');
+  assert.equal(events[1].time, '08:00');
+  assert.equal(events[1].location, '科教楼A302');
+  assert.equal(events[1].category, 'lab');
+  assert.ok(events[1].requiredItems.includes('U盘'));
+  assert.ok(events[1].requiredItems.includes('实验报告'));
+});

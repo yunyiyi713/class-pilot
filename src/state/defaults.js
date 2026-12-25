@@ -323,10 +323,11 @@ export function buildDefaultState(nowDate = new Date()) {
     wallpaper: {
       type: 'none',
       presetId: 'aurora',
+      tone: 'dark',
       dataUrl: '',
-      overlayOpacity: 0.25,
-      cardOpacity: 0.88,
-      blurPx: 12
+      overlayOpacity: 0.28,
+      cardOpacity: 0.90,
+      blurPx: 14
     }
   };
 }

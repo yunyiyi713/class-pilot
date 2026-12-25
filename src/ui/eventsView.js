@@ -1,5 +1,5 @@
 /**
- * 重要日程与提醒子页：支持通知提取、.ics 导入导出、浏览器通知授权与手动增删改
+ * 重要日程与提醒子页：内置智能口语文本实时识别、.ics 导入导出、浏览器通知授权与手动增删改
  */
 import { getCurrentAndNextCourse } from '../core/scheduleParser.js';
 import { formatDateKey } from '../core/studyEngine.js';
@@ -7,12 +7,14 @@ import {
   EVENT_CATEGORY_PRESETS,
   buildProactiveReminders,
   exportEventsToIcs,
+  parseEventsFromText,
   parseIcsText
 } from '../core/eventEngine.js';
 import { analyzeWeatherAdvice, buildManualWeather } from '../core/weatherService.js';
 import { escapeHtml, showToast } from './toast.js';
 
 let showEventForm = false;
+let smartDraftText = '';
 
 function triggerDownloadText(content, filename, mimeType = 'text/calendar;charset=utf-8') {
   const blob = new Blob([content], { type: mimeType });
@@ -22,6 +24,39 @@ function triggerDownloadText(content, filename, mimeType = 'text/calendar;charse
   link.download = filename;
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function renderSmartPreviewHtml(text) {
+  const trimmed = String(text || '').trim();
+  if (!trimmed) {
+    return `<div class="muted" style="font-size:12px;margin-top:8px;">输入或粘贴任意通知/口语一句话后，这里会实时拆解出日期、时间、地点与必带物品。</div>`;
+  }
+  const parsed = parseEventsFromText(trimmed, new Date());
+  if (parsed.length === 0) {
+    return `<div class="muted" style="font-size:12px;margin-top:8px;">暂未识别出日程，试试包含日期/时间/事件关键词。</div>`;
+  }
+  return `
+    <div class="smart-preview-list">
+      ${parsed.map((evt) => {
+        const cat = EVENT_CATEGORY_PRESETS[evt.category] || EVENT_CATEGORY_PRESETS.other;
+        return `
+          <div class="smart-preview-card">
+            <div class="smart-preview-head">
+              <strong>${cat.icon} ${escapeHtml(evt.title)}</strong>
+              <span class="badge badge-leave">${escapeHtml(cat.label)}</span>
+            </div>
+            <div class="item-meta">
+              ${escapeHtml(evt.date || '待定日期')}${evt.time ? ` ${escapeHtml(evt.time)}` : ''}${evt.location ? ` · ${escapeHtml(evt.location)}` : ''}
+            </div>
+            ${evt.requiredItems?.length ? `<div class="tag-row" style="margin-top:2px;">${evt.requiredItems.map((it) => `<span class="badge">带：${escapeHtml(it)}</span>`).join('')}</div>` : ''}
+          </div>
+        `;
+      }).join('')}
+    </div>
+    <div class="row-actions" style="justify-content:flex-end;margin-top:10px;">
+      <button class="btn btn-sm btn-primary" id="smart-import-commit-btn" type="button">一键加入日程（${parsed.length} 项）</button>
+    </div>
+  `;
 }
 
 export function renderEventsView(container, state, actions) {
@@ -50,14 +85,30 @@ export function renderEventsView(container, state, actions) {
 
   container.innerHTML = `
     <div class="view-stack">
+      <!-- 内置智能识别重要事项文本面板 -->
+      <section class="card smart-parse-box">
+        <div class="card-header" style="margin-bottom:8px;">
+          <div>
+            <h2 class="card-title">✨ 智能识别重要事项文本</h2>
+            <p class="card-sub">直接粘贴群通知或口语一句话，本地零 Key 实时提取日期、地点与必带物品</p>
+          </div>
+          <div class="row-actions" style="gap:6px;">
+            <button class="btn btn-sm" id="smart-fill-example-btn" type="button">填入示例</button>
+            <button class="btn btn-sm" id="smart-clear-btn" type="button">清空</button>
+            <button class="btn btn-sm" id="smart-open-ai-btn" type="button">AI 深度识别</button>
+          </div>
+        </div>
+        <textarea class="textarea" id="smart-event-input" rows="3" placeholder="例如：周五下午两点半教二301考高数带学生证计算器&#10;或：明早八点科教楼A302软件工程实验答辩，记得带U盘和实验报告">${escapeHtml(smartDraftText)}</textarea>
+        <div id="smart-preview-container">${renderSmartPreviewHtml(smartDraftText)}</div>
+      </section>
+
       <section class="card">
         <div class="card-header">
           <div>
             <h2 class="card-title">重要日程与提醒</h2>
-            <p class="card-sub">支持通知提取、.ics 导入导出与必带物品联动</p>
+            <p class="card-sub">支持 .ics 导入导出与必带物品联动</p>
           </div>
           <div class="row-actions" style="gap:6px;">
-            <button class="btn btn-sm btn-primary" id="evt-import-notice-btn" type="button">导入通知</button>
             <label class="btn btn-sm" for="evt-ics-input" style="display:inline-flex;align-items:center;">
               导入 .ics
               <input id="evt-ics-input" type="file" accept=".ics,text/calendar" style="display:none;">
@@ -105,7 +156,7 @@ export function renderEventsView(container, state, actions) {
         ` : ''}
 
         ${(state.importantEvents || []).length === 0
-          ? `<div class="empty-state">暂无重要日程。可点「导入通知」或「导入 .ics」快速添加。</div>`
+          ? `<div class="empty-state">暂无重要日程。可在上方直接粘贴通知识别，或导入 .ics 日历。</div>`
           : `<div class="timeline">
               ${(state.importantEvents || []).map((evt) => {
                 const cat = EVENT_CATEGORY_PRESETS[evt.category] || EVENT_CATEGORY_PRESETS.other;
@@ -132,7 +183,50 @@ export function renderEventsView(container, state, actions) {
     </div>
   `;
 
-  container.querySelector('#evt-import-notice-btn')?.addEventListener('click', () => {
+  const smartInput = container.querySelector('#smart-event-input');
+  const previewContainer = container.querySelector('#smart-preview-container');
+
+  function bindCommitButton() {
+    previewContainer?.querySelector('#smart-import-commit-btn')?.addEventListener('click', () => {
+      const parsed = parseEventsFromText(smartDraftText, new Date());
+      if (parsed.length === 0) {
+        showToast('未识别出可导入的日程', 'warning');
+        return;
+      }
+      smartDraftText = '';
+      actions.updateState((draft) => {
+        draft.importantEvents = [...parsed, ...(draft.importantEvents || [])];
+      });
+      showToast(`已智能导入 ${parsed.length} 条重要日程并同步出门物品`, 'success');
+    });
+  }
+
+  function refreshSmartPreview() {
+    if (!previewContainer) return;
+    previewContainer.innerHTML = renderSmartPreviewHtml(smartDraftText);
+    bindCommitButton();
+  }
+
+  smartInput?.addEventListener('input', () => {
+    smartDraftText = smartInput.value;
+    refreshSmartPreview();
+  });
+
+  bindCommitButton();
+
+  container.querySelector('#smart-fill-example-btn')?.addEventListener('click', () => {
+    smartDraftText = '周五下午两点半教二301考高数带学生证计算器\n明早八点科教楼A302软件工程实验答辩，记得带U盘和实验报告';
+    if (smartInput) smartInput.value = smartDraftText;
+    refreshSmartPreview();
+  });
+
+  container.querySelector('#smart-clear-btn')?.addEventListener('click', () => {
+    smartDraftText = '';
+    if (smartInput) smartInput.value = '';
+    refreshSmartPreview();
+  });
+
+  container.querySelector('#smart-open-ai-btn')?.addEventListener('click', () => {
     actions.openAiAssistant?.('notice');
   });
 

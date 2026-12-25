@@ -68,6 +68,7 @@ function applyWallpaper(wallpaper) {
 
   if (!isEnabled) {
     document.body.setAttribute('data-wallpaper', 'off');
+    document.body.removeAttribute('data-wallpaper-tone');
     root.style.removeProperty('--wp-bg');
     root.style.removeProperty('--wp-overlay');
     root.style.removeProperty('--wp-card-alpha');
@@ -76,14 +77,19 @@ function applyWallpaper(wallpaper) {
   }
 
   document.body.setAttribute('data-wallpaper', 'on');
+  const tone = wp.type === 'preset'
+    ? (WALLPAPER_PRESETS[wp.presetId]?.tone || 'dark')
+    : (wp.tone === 'light' ? 'light' : 'dark');
+  document.body.setAttribute('data-wallpaper-tone', tone);
+
   const bgValue = wp.type === 'image'
     ? `url("${wp.dataUrl}") center / cover no-repeat`
     : WALLPAPER_PRESETS[wp.presetId].css;
 
   root.style.setProperty('--wp-bg', bgValue);
-  root.style.setProperty('--wp-overlay', String(wp.overlayOpacity ?? 0.25));
-  root.style.setProperty('--wp-card-alpha', String(wp.cardOpacity ?? 0.88));
-  root.style.setProperty('--wp-blur', `${Math.round(Number(wp.blurPx ?? 12))}px`);
+  root.style.setProperty('--wp-overlay', String(wp.overlayOpacity ?? (tone === 'dark' ? 0.28 : 0.1)));
+  root.style.setProperty('--wp-card-alpha', String(wp.cardOpacity ?? 0.9));
+  root.style.setProperty('--wp-blur', `${Math.round(Number(wp.blurPx ?? 14))}px`);
 }
 
 function updateNavActive() {

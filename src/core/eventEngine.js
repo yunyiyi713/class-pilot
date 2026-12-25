@@ -128,13 +128,45 @@ function getDateDiffDays(targetDateKey, baseDate = new Date()) {
  */
 export function inferEventCategory(text) {
   const content = String(text || '').trim();
-  if (/考试|测验|四六级|六级|四级|期中|期末|补考|重修|考场/.test(content)) return 'exam';
+  if (/考试|测验|考高数|考线代|考英语|考大物|考C语言|四六级|六级|四级|期中|期末|补考|重修|考场/.test(content)) return 'exam';
   if (/实验|上机|答辩|机房|实训/.test(content)) return 'lab';
   if (/面试|一面|二面|三面|终面|笔试|宣讲|双选会|实习/.test(content)) return 'interview';
   if (/高铁|火车|动车|出差|比赛|竞赛|外地|返校|离校|车站|航班/.test(content)) return 'travel';
   if (/班会|讲座|活动|例会|团日|会议|聚会|晚会/.test(content)) return 'activity';
   return 'other';
 }
+
+const CN_DIGIT_MAP = {
+  零: 0, 一: 1, 二: 2, 两: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9
+};
+
+function parseChineseNumber(raw) {
+  const str = String(raw || '').trim();
+  if (!str) return NaN;
+  if (/^\d+$/.test(str)) return Number(str);
+  if (str === '十') return 10;
+  if (str.startsWith('十') && str.length === 2) {
+    return 10 + (CN_DIGIT_MAP[str[1]] ?? NaN);
+  }
+  if (str.endsWith('十') && str.length === 2) {
+    return (CN_DIGIT_MAP[str[0]] ?? NaN) * 10;
+  }
+  if (str.includes('十') && str.length === 3) {
+    const [tens, ones] = str.split('十');
+    return (CN_DIGIT_MAP[tens] ?? NaN) * 10 + (CN_DIGIT_MAP[ones] ?? NaN);
+  }
+  if (str.length === 1 && Object.prototype.hasOwnProperty.call(CN_DIGIT_MAP, str)) {
+    return CN_DIGIT_MAP[str];
+  }
+  return NaN;
+}
+
+const CAMPUS_ITEMS_DICT = [
+  '身份证', '学生证', '准考证', '校园卡', '一卡通', '计算器',
+  '2B铅笔与橡皮', '2B铅笔', '签字笔', '橡皮', '实验报告',
+  'U盘/充电线', 'U盘', '充电宝', '充电器', '折叠伞', '雨伞',
+  '纸质简历', '简历', '笔记本电脑', '笔记本', '水杯', '保温杯', '耳机'
+];
 
 function extractDateFromLine(line, baseDate) {
   const todayKey = formatDateKey(baseDate);
@@ -156,11 +188,11 @@ function extractDateFromLine(line, baseDate) {
     }
   }
 
-  // 相对日期词
+  // 相对日期词（含明早/明晚/今早/今晚）
   if (/大后天/.test(line)) return addDays(todayKey, 3);
   if (/后天/.test(line)) return addDays(todayKey, 2);
-  if (/明天|明日/.test(line)) return addDays(todayKey, 1);
-  if (/今天|今日/.test(line)) return todayKey;
+  if (/明天|明日|明早|明晚|明晨/.test(line)) return addDays(todayKey, 1);
+  if (/今天|今日|今早|今晚|今晨/.test(line)) return todayKey;
 
   // 本周X / 下周X / 周X
   const weekMatch = line.match(/(下周|本周|这周|周|星期)([一二三四五六日天])/);
@@ -198,23 +230,30 @@ function extractTimeFromLine(line) {
   if (hmMatch) {
     let hour = Number(hmMatch[1]);
     const minute = Number(hmMatch[2]);
-    if (/下午|晚上|傍晚/.test(line) && hour < 12) hour += 12;
+    if (/下午|晚上|傍晚|明晚|今晚/.test(line) && hour < 12) hour += 12;
     return `${pad2(hour)}:${pad2(minute)}`;
   }
 
-  // 中文时间：上午/下午/晚上 X点(半|Y分)
-  const cnTime = line.match(/(早上|上午|中午|下午|晚上|傍晚)?\s*(\d{1,2})\s*点\s*(半|\d{1,2}\s*分?)?/);
+  // 中文时间：支持阿拉伯数字与中文数字（如“下午两点半”、“明早八点”、“晚上七点一刻”、“上午十点二十”）
+  const cnTime = line.match(/(早上|明早|今早|上午|中午|下午|晚上|明晚|今晚|傍晚)?\s*([0-9一二两三四五六七八九十]{1,3})\s*点\s*(半|三刻|一刻|[0-9一二两三四五六七八九十]{1,3}\s*分?)?/);
   if (cnTime) {
     const period = cnTime[1] || '';
-    let hour = Number(cnTime[2]);
-    if ((period === '下午' || period === '晚上' || period === '傍晚') && hour < 12) {
+    let hour = parseChineseNumber(cnTime[2]);
+    if (!Number.isFinite(hour)) return '';
+    if ((period === '下午' || period === '晚上' || period === '明晚' || period === '今晚' || period === '傍晚') && hour < 12) {
       hour += 12;
     } else if (period === '中午' && hour < 11) {
       hour += 12;
     }
     let minute = 0;
-    if (cnTime[3] === '半') minute = 30;
-    else if (cnTime[3]) minute = Number(cnTime[3].replace(/\D/g, '')) || 0;
+    const minToken = (cnTime[3] || '').replace(/分$/, '').trim();
+    if (minToken === '半') minute = 30;
+    else if (minToken === '一刻') minute = 15;
+    else if (minToken === '三刻') minute = 45;
+    else if (minToken) {
+      const parsedMin = parseChineseNumber(minToken);
+      if (Number.isFinite(parsedMin)) minute = parsedMin;
+    }
     if (hour >= 0 && hour <= 23 && minute >= 0 && minute <= 59) {
       return `${pad2(hour)}:${pad2(minute)}`;
     }
@@ -227,6 +266,10 @@ function extractLocationFromLine(line) {
   const labeled = line.match(/(?:地点|教室|考场|地址)\s*[：:]\s*([^\s，,。；;]+)/);
   if (labeled) return labeled[1].trim();
 
+  // 常见高校楼栋简称（如 教二301、一教204、科教楼A302、博学楼B105、机房302）
+  const campusBuilding = line.match(/((?:科教|博学|实验|逸夫|综合|行政|理学|工学|教学)?[一二三四五六七八九十]?[教][一二三四五六七八九十]?[A-Za-z]?\s*\d{3,4}|(?:科教楼|博学楼|实验楼|逸夫楼|教学楼|创新中心|计算中心|实验中心|报告厅|机房)\s*[A-Za-z]?\d{2,4}|图书馆|体育馆)/);
+  if (campusBuilding) return campusBuilding[1].replace(/\s+/g, '').trim();
+
   const atBuilding = line.match(/(?:在|于)\s*([A-Za-z0-9\u4e00-\u9fa5]{2,16}(?:楼|室|馆|厅|中心|基地)[A-Za-z0-9\-]*)/);
   if (atBuilding) return atBuilding[1].trim();
 
@@ -236,7 +279,7 @@ function extractLocationFromLine(line) {
 function extractExplicitItemsFromLine(line) {
   const items = [];
   const patterns = [
-    /(?:必带物品|携带|请带|记得带|需带|必带|带好|带上|带齐)\s*[：:]?\s*([^。；;\n]+)/g
+    /(?:必带物品|携带|请带|记得带|需带|必带|带好|带上|带齐|带)\s*[：:]?\s*([^。；;\n]+)/g
   ];
   for (const regex of patterns) {
     let match;
@@ -246,7 +289,19 @@ function extractExplicitItemsFromLine(line) {
         .replace(/等(物品|证件|材料)?/g, '')
         .replace(/(参加|准时|入场|即可|哦|啊|！|!)/g, '')
         .trim();
-      const parts = rawChunk
+
+      // 先从原始片段按校园常用物品词典拆分（解决“带学生证计算器”无标点黏连）
+      const dictHits = [];
+      let residual = rawChunk;
+      for (const word of CAMPUS_ITEMS_DICT) {
+        if (residual.includes(word)) {
+          dictHits.push(word);
+          residual = residual.split(word).join(' ');
+        }
+      }
+      items.push(...dictHits);
+
+      const parts = residual
         .split(/[、,，/和与及\s]+/)
         .map((s) => s.trim().replace(/^[（(\[【]+|[）)\]】]+$/g, '').trim())
         .filter(Boolean);

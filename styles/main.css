@@ -1594,3 +1594,212 @@ body[data-wallpaper="on"] .subpage-bar {
     font-size: 18px;
   }
 }
+
+/* =========================================================
+ * V2.4：苹果/Linear 精致毛玻璃质感 + 智能明暗高对比背景适配
+ * ========================================================= */
+
+/* 默认纯色模式：柔和顶部氛围光 */
+body {
+  background:
+    radial-gradient(960px 420px at 14% -8%, rgba(37, 99, 235, 0.08), transparent 62%),
+    radial-gradient(760px 380px at 88% -6%, rgba(8, 145, 178, 0.07), transparent 60%),
+    var(--bg);
+}
+
+[data-theme="dark"] body {
+  background:
+    radial-gradient(960px 420px at 14% -8%, rgba(59, 130, 246, 0.16), transparent 62%),
+    radial-gradient(760px 380px at 88% -6%, rgba(45, 212, 191, 0.1), transparent 60%),
+    var(--bg);
+}
+
+/* 顶部「导入背景」按钮 */
+.wp-header-btn {
+  border-color: color-mix(in srgb, var(--primary) 26%, var(--border));
+  background: color-mix(in srgb, var(--surface) 88%, var(--primary-soft));
+  font-weight: 600;
+}
+
+.wp-preset-grid-5 {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+
+@media (max-width: 640px) {
+  .wp-preset-grid-5 {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+/* 卡片、统计块与弹窗的细腻内高光与多层柔和阴影 */
+.card,
+.hub-card,
+.subpage-bar,
+.stat-box {
+  border-radius: 16px;
+  box-shadow:
+    0 1px 2px rgba(15, 23, 42, 0.04),
+    0 10px 28px rgba(15, 23, 42, 0.06),
+    inset 0 1px 0 rgba(255, 255, 255, 0.65);
+}
+
+[data-theme="dark"] .card,
+[data-theme="dark"] .hub-card,
+[data-theme="dark"] .subpage-bar,
+[data-theme="dark"] .stat-box {
+  box-shadow:
+    0 2px 6px rgba(2, 6, 23, 0.35),
+    0 14px 32px rgba(2, 6, 23, 0.42),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+.hub-hero {
+  background: linear-gradient(135deg, #1d4ed8 0%, #2563eb 48%, #0891b2 100%);
+  box-shadow:
+    0 14px 34px rgba(37, 99, 235, 0.24),
+    inset 0 1px 0 rgba(255, 255, 255, 0.28);
+}
+
+.btn-primary {
+  background: linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%);
+  box-shadow: 0 4px 12px rgba(37, 99, 235, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.22);
+}
+
+.modal {
+  border-radius: 18px;
+  box-shadow: 0 24px 64px rgba(2, 6, 23, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+}
+
+.modal::backdrop {
+  background: rgba(2, 6, 23, 0.52);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+}
+
+/* 深色壁纸自动切换：高对比亮字 + 深色磨砂玻璃，彻底消除黑字看不清 */
+body[data-wallpaper="on"][data-wallpaper-tone="dark"] {
+  --surface: #0f172a;
+  --surface-subtle: rgba(30, 41, 59, 0.86);
+  --border: rgba(255, 255, 255, 0.18);
+  --text: #f8fafc;
+  --text-muted: #cbd5e1;
+  --primary: #60a5fa;
+  --primary-soft: rgba(59, 130, 246, 0.26);
+  --primary-hover: #3b82f6;
+  --present: #34d399;
+  --present-soft: rgba(16, 185, 129, 0.24);
+  --late: #fbbf24;
+  --late-soft: rgba(245, 158, 11, 0.26);
+  --leave: #93c5fd;
+  --leave-soft: rgba(59, 130, 246, 0.26);
+  --absent: #fca5a5;
+  --absent-soft: rgba(153, 27, 27, 0.68);
+  color: var(--text);
+}
+
+body[data-wallpaper="on"][data-wallpaper-tone="dark"] .card,
+body[data-wallpaper="on"][data-wallpaper-tone="dark"] .hub-card,
+body[data-wallpaper="on"][data-wallpaper-tone="dark"] .subpage-bar,
+body[data-wallpaper="on"][data-wallpaper-tone="dark"] .stat-box,
+body[data-wallpaper="on"][data-wallpaper-tone="dark"] .app-header,
+body[data-wallpaper="on"][data-wallpaper-tone="dark"] .bottom-nav {
+  background: rgba(15, 23, 42, calc(var(--wp-card-alpha, 0.9) * 0.88));
+  border-color: rgba(255, 255, 255, 0.18);
+  color: #f8fafc;
+  box-shadow:
+    0 12px 32px rgba(2, 6, 23, 0.42),
+    inset 0 1px 0 rgba(255, 255, 255, 0.14);
+}
+
+body[data-wallpaper="on"][data-wallpaper-tone="dark"] .hub-urgent-strip,
+body[data-wallpaper="on"][data-wallpaper-tone="dark"] .urgent-event-banner {
+  background: rgba(127, 29, 29, 0.82);
+  border-color: rgba(252, 165, 165, 0.45);
+  color: #fef2f2;
+  backdrop-filter: blur(var(--wp-blur, 14px));
+  -webkit-backdrop-filter: blur(var(--wp-blur, 14px));
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.32);
+}
+
+body[data-wallpaper="on"][data-wallpaper-tone="dark"] .status-banner {
+  background: rgba(15, 23, 42, 0.84);
+  border-color: rgba(147, 197, 253, 0.35);
+  color: #f1f5f9;
+}
+
+body[data-wallpaper="on"][data-wallpaper-tone="dark"] .input,
+body[data-wallpaper="on"][data-wallpaper-tone="dark"] .select,
+body[data-wallpaper="on"][data-wallpaper-tone="dark"] .textarea {
+  background: rgba(15, 23, 42, 0.82);
+  border-color: rgba(255, 255, 255, 0.22);
+  color: #f8fafc;
+}
+
+body[data-wallpaper="on"][data-wallpaper-tone="dark"] .btn:not(.btn-primary):not(.btn-white):not(.btn-danger) {
+  background: rgba(30, 41, 59, 0.86);
+  border-color: rgba(255, 255, 255, 0.22);
+  color: #f8fafc;
+}
+
+/* 浅色壁纸自动切换：高不透明白磨砂底板 + 清晰深字 */
+body[data-wallpaper="on"][data-wallpaper-tone="light"] {
+  --surface: #ffffff;
+  --surface-subtle: rgba(241, 245, 249, 0.92);
+  --border: rgba(15, 23, 42, 0.12);
+  --text: #0f172a;
+  --text-muted: #475569;
+  --absent: #dc2626;
+  --absent-soft: rgba(254, 226, 226, 0.92);
+  color: var(--text);
+}
+
+body[data-wallpaper="on"][data-wallpaper-tone="light"] .card,
+body[data-wallpaper="on"][data-wallpaper-tone="light"] .hub-card,
+body[data-wallpaper="on"][data-wallpaper-tone="light"] .subpage-bar,
+body[data-wallpaper="on"][data-wallpaper-tone="light"] .stat-box,
+body[data-wallpaper="on"][data-wallpaper-tone="light"] .app-header,
+body[data-wallpaper="on"][data-wallpaper-tone="light"] .bottom-nav {
+  background: rgba(255, 255, 255, var(--wp-card-alpha, 0.9));
+  border-color: rgba(255, 255, 255, 0.72);
+  color: #0f172a;
+}
+
+body[data-wallpaper="on"][data-wallpaper-tone="light"] .hub-urgent-strip,
+body[data-wallpaper="on"][data-wallpaper-tone="light"] .urgent-event-banner {
+  background: rgba(254, 242, 242, 0.94);
+  border-color: rgba(220, 38, 38, 0.35);
+  color: #7f1d1d;
+  backdrop-filter: blur(var(--wp-blur, 14px));
+  -webkit-backdrop-filter: blur(var(--wp-blur, 14px));
+}
+
+/* 重要日程页：内置智能文本识别卡片 */
+.smart-parse-box {
+  border: 1px solid color-mix(in srgb, var(--primary) 26%, var(--border));
+  background: color-mix(in srgb, var(--surface) 94%, var(--primary-soft));
+}
+
+.smart-preview-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.smart-preview-card {
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--surface-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.smart-preview-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
