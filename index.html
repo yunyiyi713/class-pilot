@@ -15,20 +15,13 @@
 <body>
   <header class="app-header">
     <div class="header-inner">
-      <div class="brand">
+      <div class="brand" id="brand-home-btn" role="button" tabindex="0" title="返回工作台" style="cursor:pointer;">
         <div class="brand-mark" aria-hidden="true">CP</div>
         <div style="min-width: 0;">
           <div class="brand-title">ClassPilot</div>
           <div class="brand-sub" id="brand-subtitle">软工26-1班 · Local-First</div>
         </div>
       </div>
-
-      <nav class="desktop-nav" aria-label="主导航">
-        <button class="nav-btn" data-tab="dashboard" type="button">今日</button>
-        <button class="nav-btn" data-tab="rollcall" type="button">点名</button>
-        <button class="nav-btn" data-tab="schedule" type="button">课表</button>
-        <button class="nav-btn" data-tab="study" type="button">学习</button>
-      </nav>
 
       <div class="header-actions">
         <button class="btn btn-sm ai-header-btn" id="ai-assistant-btn" type="button" title="打开 AI 快捷助手（无 Key 也能用）">✨ AI</button>
@@ -43,7 +36,7 @@
   <nav class="bottom-nav" aria-label="底部导航">
     <button class="nav-btn" data-tab="dashboard" type="button">
       <span aria-hidden="true">⌂</span>
-      <span>今日</span>
+      <span>工作台</span>
     </button>
     <button class="nav-btn" data-tab="rollcall" type="button">
       <span aria-hidden="true">✓</span>
@@ -81,6 +74,10 @@
 
   <dialog class="modal modal-lg" id="ai-assistant-dialog">
     <div id="ai-assistant-body"></div>
+  </dialog>
+
+  <dialog class="modal" id="urgent-reminder-dialog">
+    <div id="urgent-reminder-body"></div>
   </dialog>
 
   <div class="toast-container" id="toast-container" aria-live="polite"></div>

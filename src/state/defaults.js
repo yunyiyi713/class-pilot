@@ -318,6 +318,8 @@ export function buildDefaultState(nowDate = new Date()) {
       cached: null,
       manualMode: null
     },
+    dismissedReminderDate: '',
+    notifiedReminderDate: '',
     wallpaper: {
       type: 'none',
       presetId: 'aurora',
