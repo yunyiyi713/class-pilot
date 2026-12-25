@@ -10,7 +10,8 @@ const WEEKDAY_NAMES = ['', '周一', '周二', '周三', '周四', '周五', '�
 
 export function renderDashboardView(container, state, actions) {
   const now = new Date();
-  const { dayOfWeek, current, next, todayCourses } = getCurrentAndNextCourse(state.courses, now);
+  const currentWeek = Number(state.currentWeek) || 0;
+  const { dayOfWeek, current, next, todayCourses } = getCurrentAndNextCourse(state.courses, now, currentWeek);
   const focusCourse = current || next || state.courses[0] || null;
   const dueReviews = getDueReviewItems(state.reviewItems, now);
   const sortedDeadlines = sortDeadlines(state.deadlines, now).filter((d) => !d.completed);
@@ -37,7 +38,7 @@ export function renderDashboardView(container, state, actions) {
     <div class="view-stack">
       <section class="card hero-card">
         <div class="card-header">
-          <span class="badge badge-hero">${WEEKDAY_NAMES[dayOfWeek]} · ${escapeHtml(state.className || '班级')}</span>
+          <span class="badge badge-hero">${WEEKDAY_NAMES[dayOfWeek]}${currentWeek > 0 ? ` · 第${currentWeek}周` : ''} · ${escapeHtml(state.className || '班级')}</span>
           <span class="badge badge-hero">${current ? '课中快速入口' : next ? '即将开课' : '课后整理'}</span>
         </div>
         <h1 style="margin: 0 0 6px; font-size: 22px;">${escapeHtml(heroTitle)}</h1>

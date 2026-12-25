@@ -4,7 +4,10 @@ import {
   parseIcsSchedule,
   parseCsvSchedule,
   parseTextSchedule,
-  getCurrentAndNextCourse
+  getCurrentAndNextCourse,
+  getPeriodSection,
+  isCourseInWeek,
+  buildTimetableMatrix
 } from '../src/core/scheduleParser.js';
 
 test('parseIcsSchedule 能够解析折行 VEVENT 并去重', () => {
@@ -95,4 +98,56 @@ test('getCurrentAndNextCourse 在课中、课间、晚间无课三种时刻判�
   const night = getCurrentAndNextCourse(courses, new Date(2026, 9, 12, 21, 0));
   assert.equal(night.current, null);
   assert.equal(night.next, null);
+});
+
+test('getPeriodSection 正确区分上午、下午、晚上', () => {
+  assert.equal(getPeriodSection(1), 'morning');
+  assert.equal(getPeriodSection(4), 'morning');
+  assert.equal(getPeriodSection(5), 'afternoon');
+  assert.equal(getPeriodSection(8), 'afternoon');
+  assert.equal(getPeriodSection(9), 'evening');
+  assert.equal(getPeriodSection(12), 'evening');
+});
+
+test('isCourseInWeek 支持全部周、区间、单双周、离散周与容错', () => {
+  assert.equal(isCourseInWeek('1-16', 0), true);
+  assert.equal(isCourseInWeek('1-16(单)', 'all'), true);
+  assert.equal(isCourseInWeek('1-16(单)', 3), true);
+  assert.equal(isCourseInWeek('1-16(单)', 4), false);
+  assert.equal(isCourseInWeek('2-16双周', 6), true);
+  assert.equal(isCourseInWeek('2-16双周', 5), false);
+  assert.equal(isCourseInWeek('1,3,5-8周', 7), true);
+  assert.equal(isCourseInWeek('1,3,5-8周', 2), false);
+  assert.equal(isCourseInWeek('第4周', 4), true);
+  assert.equal(isCourseInWeek('第4周', 5), false);
+  assert.equal(isCourseInWeek('每学期', 3), true);
+});
+
+test('buildTimetableMatrix 按时段分区、裁剪跨段课程并按周过滤', () => {
+  const courses = [
+    { id: 'c_am', name: '高数', dayOfWeek: 1, startPeriod: 1, endPeriod: 2, weeks: '1-16' },
+    { id: 'c_odd', name: '单周实验', dayOfWeek: 2, startPeriod: 3, endPeriod: 4, weeks: '1-15(单)' },
+    { id: 'c_cross', name: '跨段课程', dayOfWeek: 3, startPeriod: 4, endPeriod: 6, weeks: '1-16' },
+    { id: 'c_pm', name: '英语', dayOfWeek: 4, startPeriod: 5, endPeriod: 6, weeks: '1-16' },
+    { id: 'c_ev', name: '算法竞赛', dayOfWeek: 5, startPeriod: 9, endPeriod: 10, weeks: '2-16(双)' }
+  ];
+
+  const week3 = buildTimetableMatrix(courses, { currentWeek: 3 });
+  assert.equal(week3.visibleCourses.length, 4);
+  assert.equal(week3.sections[0].key, 'morning');
+  assert.equal(week3.sections[1].key, 'afternoon');
+  assert.equal(week3.sections[2].key, 'evening');
+  assert.equal(week3.sections[2].hasCourses, false);
+
+  // 跨段课程 4-6 节在上午裁剪为第 4 行 span 1，在下午裁剪为第 1 行 span 2
+  const morningCross = week3.sections[0].items.find((i) => i.course.id === 'c_cross');
+  const afternoonCross = week3.sections[1].items.find((i) => i.course.id === 'c_cross');
+  assert.equal(morningCross.rowStart, 4);
+  assert.equal(morningCross.rowSpan, 1);
+  assert.equal(afternoonCross.rowStart, 1);
+  assert.equal(afternoonCross.rowSpan, 2);
+
+  const week4 = buildTimetableMatrix(courses, { currentWeek: 4 });
+  assert.equal(week4.sections[2].hasCourses, true);
+  assert.equal(week4.sections[2].items[0].course.id, 'c_ev');
 });

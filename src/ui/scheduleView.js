@@ -1,15 +1,16 @@
 /**
- * 课表协同视图：周课表可视化、手动增改删、全能导入(.ics/.csv/.json/文本)、零后端压缩链接分享
+ * 课表协同视图：上午/下午/晚上经典时间轴矩阵、周次与单双周过滤、高清课表图导出、全能导入与零后端压缩链接分享
  */
 import {
   COURSE_COLORS,
+  buildTimetableMatrix,
   getTimeRangeByPeriods,
   parseCsvSchedule,
   parseIcsSchedule,
   parseJsonSchedule,
-  parseTextSchedule,
-  timeToMinutes
+  parseTextSchedule
 } from '../core/scheduleParser.js';
+import { downloadSchedulePosterPng } from '../core/scheduleExporter.js';
 import { encodeSharePayload } from '../core/shareCodec.js';
 import { exportFullBackup, importFullBackup, resetToDemoState } from '../state/store.js';
 import { openImageImportDialog } from './imageImportModal.js';
@@ -25,25 +26,30 @@ const WEEKDAYS = [
   { day: 7, label: '周日' }
 ];
 
-let selectedDayMobile = (() => {
+const todayWeekday = (() => {
   const jsDay = new Date().getDay();
   return jsDay === 0 ? 7 : jsDay;
 })();
+
+let selectedDayMobile = todayWeekday;
+let showMatrixOnMobile = false;
 let parsedPreviewCourses = [];
 
-function openCourseEditorDialog(course, actions) {
+function openCourseEditorDialog(course, actions, preset = null) {
   const dialog = document.getElementById('course-editor-dialog');
   const body = document.getElementById('course-editor-body');
   if (!dialog || !body) return;
 
   const isEdit = Boolean(course);
+  const startP = Number(preset?.startPeriod) || 1;
+  const endP = Math.min(12, Math.max(startP, Number(preset?.endPeriod) || startP + 1));
   const data = course || {
     name: '',
     teacher: '',
     location: '',
-    dayOfWeek: selectedDayMobile,
-    startPeriod: 1,
-    endPeriod: 2,
+    dayOfWeek: Number(preset?.dayOfWeek) || selectedDayMobile,
+    startPeriod: startP,
+    endPeriod: endP,
     weeks: '1-16',
     color: COURSE_COLORS[0]
   };
@@ -63,7 +69,7 @@ function openCourseEditorDialog(course, actions) {
           </select>
         </div>
         <div class="field">
-          <label for="ce-weeks">周次</label>
+          <label for="ce-weeks">周次（支持 1-16(单) / 2-16(双)）</label>
           <input class="input" id="ce-weeks" value="${escapeHtml(data.weeks || '1-16')}" placeholder="1-16">
         </div>
       </div>
@@ -139,21 +145,139 @@ function openCourseEditorDialog(course, actions) {
   dialog.showModal();
 }
 
+function renderMatrixHtml(matrix) {
+  return `
+    <div class="timetable-matrix">
+      <div class="timetable-matrix-head">
+        <div class="timetable-head-time">节次</div>
+        ${WEEKDAYS.map((w) => `
+          <div class="timetable-head-day ${w.day === todayWeekday ? 'timetable-today-col' : ''}">
+            <span>${w.label}</span>
+            ${w.day === todayWeekday ? '<span class="today-dot">今</span>' : ''}
+          </div>
+        `).join('')}
+      </div>
+
+      ${matrix.sections.map((section) => `
+        <div class="timetable-section-band section-${section.key}">
+          <div class="section-band-title">
+            <span class="section-pill section-pill-${section.key}">${section.label}</span>
+            <strong>${section.periodLabel}</strong>
+            <span class="section-band-time">${section.timeLabel}</span>
+          </div>
+          <span class="section-band-count">${section.hasCourses ? `${section.items.length} 节课程` : '本时段暂无排课'}</span>
+        </div>
+
+        <div class="timetable-section-grid">
+          ${section.periods.map((slot, rIdx) => `
+            <div class="timetable-period-cell" style="grid-column: 1; grid-row: ${rIdx + 1};">
+              <strong>第${slot.period}节</strong>
+              <span>${slot.start}</span>
+              <span>${slot.end}</span>
+            </div>
+            ${WEEKDAYS.map((w) => {
+              const occupied = section.occupiedKeys.has(`${w.day}-${slot.period}`);
+              if (occupied) return '';
+              return `<button
+                class="timetable-empty-cell ${w.day === todayWeekday ? 'timetable-today-cell' : ''}"
+                style="grid-column: ${w.day + 1}; grid-row: ${rIdx + 1};"
+                data-add-slot-day="${w.day}"
+                data-add-slot-period="${slot.period}"
+                type="button"
+                title="点击在${w.label}第${slot.period}节新增课程"
+                aria-label="在${w.label}第${slot.period}节新增课程"
+              >+</button>`;
+            }).join('')}
+          `).join('')}
+
+          ${section.items.map((item) => {
+            const { course, dayOfWeek, rowStart, rowSpan } = item;
+            const color = escapeHtml(course.color || '#2563eb');
+            return `
+              <button
+                class="matrix-course-card"
+                style="grid-column: ${dayOfWeek + 1}; grid-row: ${rowStart} / span ${rowSpan}; --course-color: ${color};"
+                data-edit-course="${escapeHtml(course.id)}"
+                type="button"
+              >
+                <strong class="matrix-course-name">${escapeHtml(course.name)}</strong>
+                <span class="matrix-course-meta">${escapeHtml(course.location || '待定教室')}</span>
+                <span class="matrix-course-meta">${escapeHtml(course.startTime)}–${escapeHtml(course.endTime)}</span>
+                <span class="matrix-course-weeks">${escapeHtml(course.weeks || '1-16')}</span>
+              </button>
+            `;
+          }).join('')}
+        </div>
+
+        ${section.breakAfter ? `<div class="timetable-break-band">${section.breakAfter}</div>` : ''}
+      `).join('')}
+    </div>
+  `;
+}
+
+function renderMobileDayHtml(matrix, dayOfWeek) {
+  return `
+    <div class="mobile-day-sections">
+      ${matrix.sections.map((section) => {
+        const dayItems = section.items
+          .filter((item) => item.dayOfWeek === dayOfWeek)
+          .sort((a, b) => a.rowStart - b.rowStart);
+        return `
+          <div class="mobile-section-card">
+            <div class="mobile-section-head section-${section.key}">
+              <div class="section-band-title">
+                <span class="section-pill section-pill-${section.key}">${section.label}</span>
+                <strong>${section.periodLabel}</strong>
+                <span class="section-band-time">${section.timeLabel}</span>
+              </div>
+              <button class="btn btn-sm" data-add-slot-day="${dayOfWeek}" data-add-slot-period="${section.startPeriod}" type="button">+ 加课</button>
+            </div>
+            ${dayItems.length === 0
+              ? `<div class="mobile-section-empty">该时段无课</div>`
+              : dayItems.map(({ course }) => `
+                <button class="course-chip mobile-course-chip" style="border-left-color:${escapeHtml(course.color || '#2563eb')}" data-edit-course="${escapeHtml(course.id)}" type="button">
+                  <div class="mobile-course-row">
+                    <strong>${escapeHtml(course.name)}</strong>
+                    <span class="badge">${escapeHtml(course.weeks || '1-16')}</span>
+                  </div>
+                  <span>第${course.startPeriod}–${course.endPeriod}节 · ${escapeHtml(course.startTime)}–${escapeHtml(course.endTime)} · ${escapeHtml(course.location || '待定教室')}</span>
+                </button>
+              `).join('')}
+          </div>
+        `;
+      }).join('')}
+    </div>
+  `;
+}
+
 export function renderScheduleView(container, state, actions) {
-  const byDay = (day) => state.courses
-    .filter((c) => Number(c.dayOfWeek) === day)
-    .slice()
-    .sort((a, b) => timeToMinutes(a.startTime) - timeToMinutes(b.startTime));
+  const currentWeek = Number(state.currentWeek) || 0;
+  const matrix = buildTimetableMatrix(state.courses, { currentWeek });
+  const hiddenCount = state.courses.length - matrix.visibleCourses.length;
+  const weekOptions = [
+    `<option value="0" ${currentWeek === 0 ? 'selected' : ''}>全部周次</option>`,
+    ...Array.from({ length: 20 }, (_, i) => {
+      const w = i + 1;
+      const parity = w % 2 === 1 ? '单周' : '双周';
+      return `<option value="${w}" ${currentWeek === w ? 'selected' : ''}>第 ${w} 周（${parity}）</option>`;
+    })
+  ].join('');
 
   container.innerHTML = `
     <div class="view-stack">
       <section class="card">
         <div class="card-header">
           <div>
-            <h2 class="card-title">周课表（共 ${state.courses.length} 门）</h2>
-            <p class="card-sub">点击任意课程可编辑或删除</p>
+            <h2 class="card-title">周课表（${currentWeek > 0 ? `第 ${currentWeek} 周 · ${matrix.visibleCourses.length} 门` : `全部 · ${state.courses.length} 门`}）</h2>
+            <p class="card-sub">按「上午 / 下午 / 晚上」直观分区${hiddenCount > 0 ? `，已自动隐藏 ${hiddenCount} 门非本周课程` : '，点击课程可编辑，点击空格可加课'}</p>
           </div>
           <div class="row-actions">
+            <div class="week-switcher" aria-label="周次切换">
+              <button class="btn btn-sm" id="sch-week-prev" type="button" title="上一周">‹</button>
+              <select class="select week-select" id="sch-week-select" aria-label="选择周次">${weekOptions}</select>
+              <button class="btn btn-sm" id="sch-week-next" type="button" title="下一周">›</button>
+            </div>
+            <button class="btn btn-sm" id="sch-export-png" type="button">导出课表图</button>
             <button class="btn btn-sm" id="sch-ocr-image" type="button">图片识课表</button>
             <button class="btn btn-primary btn-sm" id="sch-add-course" type="button">+ 新增课程</button>
             <button class="btn btn-sm" id="sch-share-link" type="button">生成分享链接</button>
@@ -162,32 +286,21 @@ export function renderScheduleView(container, state, actions) {
 
         <div id="sch-share-result" style="display:none;margin-bottom:12px;"></div>
 
-        <div class="day-tabs" aria-label="移动端星期切换">
-          ${WEEKDAYS.map((w) => `
-            <button class="day-tab ${selectedDayMobile === w.day ? 'active' : ''}" data-day-tab="${w.day}" type="button">${w.label}</button>
-          `).join('')}
+        <div class="mobile-schedule-toolbar">
+          <div class="day-tabs" aria-label="移动端星期切换">
+            ${WEEKDAYS.map((w) => `
+              <button class="day-tab ${selectedDayMobile === w.day ? 'active' : ''}" data-day-tab="${w.day}" type="button">${w.label}${w.day === todayWeekday ? '·今' : ''}</button>
+            `).join('')}
+          </div>
+          <button class="btn btn-sm" id="sch-toggle-mobile-matrix" type="button">${showMatrixOnMobile ? '切回单日分段' : '看完整周矩阵'}</button>
         </div>
 
-        <div class="timetable-wrap" style="margin-top: 12px;">
-          <div class="timetable-grid">
-            ${WEEKDAYS.map((w) => {
-              const items = byDay(w.day);
-              return `
-                <div class="timetable-col">
-                  <div class="timetable-col-head">${w.label}</div>
-                  ${items.length === 0
-                    ? `<div class="empty-state" style="padding:12px 4px;font-size:12px;">无课</div>`
-                    : items.map((course) => `
-                      <button class="course-chip" style="border-left-color:${escapeHtml(course.color || '#2563eb')}" data-edit-course="${escapeHtml(course.id)}" type="button">
-                        <strong>${escapeHtml(course.name)}</strong>
-                        <span>${escapeHtml(course.startTime)}–${escapeHtml(course.endTime)}</span>
-                        <span>${escapeHtml(course.location || '待定教室')}</span>
-                      </button>
-                    `).join('')}
-                </div>
-              `;
-            }).join('')}
-          </div>
+        <div class="schedule-mobile-only ${showMatrixOnMobile ? 'is-hidden' : ''}">
+          ${renderMobileDayHtml(matrix, selectedDayMobile)}
+        </div>
+
+        <div class="timetable-wrap schedule-desktop-matrix ${showMatrixOnMobile ? 'is-forced-visible' : ''}" style="margin-top: 12px;">
+          ${renderMatrixHtml(matrix)}
         </div>
       </section>
 
@@ -249,6 +362,45 @@ export function renderScheduleView(container, state, actions) {
     </div>
   `;
 
+  container.querySelector('#sch-week-select')?.addEventListener('change', (e) => {
+    const nextWeek = Number(e.target.value) || 0;
+    actions.updateState((draft) => {
+      draft.currentWeek = nextWeek;
+    });
+  });
+
+  container.querySelector('#sch-week-prev')?.addEventListener('click', () => {
+    const nextWeek = currentWeek <= 1 ? 0 : currentWeek - 1;
+    actions.updateState((draft) => {
+      draft.currentWeek = nextWeek;
+    });
+  });
+
+  container.querySelector('#sch-week-next')?.addEventListener('click', () => {
+    const nextWeek = currentWeek >= 20 ? 20 : currentWeek + 1;
+    actions.updateState((draft) => {
+      draft.currentWeek = nextWeek;
+    });
+  });
+
+  container.querySelector('#sch-export-png')?.addEventListener('click', () => {
+    try {
+      const { fileName } = downloadSchedulePosterPng(state.courses, {
+        className: state.className || 'ClassPilot',
+        currentWeek,
+        theme: state.theme
+      });
+      showToast(`已生成高清课表图：${fileName}`, 'success');
+    } catch (err) {
+      showToast(err.message || '导出课表图失败', 'error');
+    }
+  });
+
+  container.querySelector('#sch-toggle-mobile-matrix')?.addEventListener('click', () => {
+    showMatrixOnMobile = !showMatrixOnMobile;
+    renderScheduleView(container, state, actions);
+  });
+
   container.querySelector('#sch-ocr-image')?.addEventListener('click', () => {
     openImageImportDialog({ mode: 'schedule', state, actions });
   });
@@ -259,6 +411,15 @@ export function renderScheduleView(container, state, actions) {
 
   container.querySelector('#sch-add-course')?.addEventListener('click', () => {
     openCourseEditorDialog(null, actions);
+  });
+
+  container.querySelectorAll('[data-add-slot-day]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const dayOfWeek = Number(btn.dataset.addSlotDay);
+      const startPeriod = Number(btn.dataset.addSlotPeriod) || 1;
+      const endPeriod = Math.min(12, startPeriod + 1);
+      openCourseEditorDialog(null, actions, { dayOfWeek, startPeriod, endPeriod });
+    });
   });
 
   container.querySelectorAll('[data-edit-course]').forEach((btn) => {

@@ -19,6 +19,37 @@ export const DEFAULT_PERIOD_TIMES = [
   { period: 12, start: '21:45', end: '22:30' }
 ];
 
+// 课表三大时段分区定义
+export const SCHEDULE_SECTIONS = [
+  {
+    key: 'morning',
+    label: '上午',
+    periodLabel: '1–4 节',
+    startPeriod: 1,
+    endPeriod: 4,
+    timeLabel: '08:00–11:40',
+    breakAfter: '午休时间 · 11:40 – 14:00'
+  },
+  {
+    key: 'afternoon',
+    label: '下午',
+    periodLabel: '5–8 节',
+    startPeriod: 5,
+    endPeriod: 8,
+    timeLabel: '14:00–17:40',
+    breakAfter: '晚间休息 · 17:40 – 19:00'
+  },
+  {
+    key: 'evening',
+    label: '晚上',
+    periodLabel: '9–12 节',
+    startPeriod: 9,
+    endPeriod: 12,
+    timeLabel: '19:00–22:30',
+    breakAfter: ''
+  }
+];
+
 // 学院风柔和课程配色池
 export const COURSE_COLORS = [
   '#2563eb',
@@ -493,15 +524,127 @@ export function parseJsonSchedule(jsonText) {
 }
 
 /**
+ * 根据节次判定所属时段（上午 / 下午 / 晚上）
+ */
+export function getPeriodSection(period) {
+  const safePeriod = Number(period) || 1;
+  if (safePeriod <= 4) return 'morning';
+  if (safePeriod <= 8) return 'afternoon';
+  return 'evening';
+}
+
+/**
+ * 判断课程周次字符串是否包含指定周次（currentWeek <= 0 或 'all' 时不过滤）
+ */
+export function isCourseInWeek(weeksStr, currentWeek) {
+  if (currentWeek === 'all' || currentWeek === null || currentWeek === undefined) return true;
+  const targetWeek = Number(currentWeek);
+  if (!Number.isFinite(targetWeek) || targetWeek <= 0) return true;
+
+  const raw = String(weeksStr || '').trim();
+  if (!raw) return true;
+
+  // 归一化中文括号、波浪线和“第/周”文字，保留单双周标记
+  const cleaned = raw
+    .replace(/[（【]/g, '(')
+    .replace(/[）】]/g, ')')
+    .replace(/[~～—–]/g, '-')
+    .replace(/，/g, ',')
+    .replace(/、/g, ',')
+    .replace(/第/g, '')
+    .replace(/\s+/g, '');
+
+  const segments = cleaned.split(',').filter(Boolean);
+  let matchedAnyToken = false;
+
+  for (const segment of segments) {
+    const isOdd = /单/.test(segment);
+    const isEven = /双/.test(segment);
+    const rangeMatch = segment.match(/(\d{1,2})-(\d{1,2})/);
+    if (rangeMatch) {
+      matchedAnyToken = true;
+      const start = Math.min(Number(rangeMatch[1]), Number(rangeMatch[2]));
+      const end = Math.max(Number(rangeMatch[1]), Number(rangeMatch[2]));
+      if (targetWeek >= start && targetWeek <= end) {
+        if (isOdd && targetWeek % 2 === 0) continue;
+        if (isEven && targetWeek % 2 === 1) continue;
+        return true;
+      }
+      continue;
+    }
+
+    const singleMatch = segment.match(/(\d{1,2})/);
+    if (singleMatch) {
+      matchedAnyToken = true;
+      if (Number(singleMatch[1]) === targetWeek) return true;
+    }
+  }
+
+  // 无法识别的周次表达式默认容错放行，避免误隐藏课程
+  return !matchedAnyToken;
+}
+
+/**
+ * 构建上午 / 下午 / 晚上三段式课表矩阵数据结构
+ */
+export function buildTimetableMatrix(courses, options = {}) {
+  const currentWeek = options.currentWeek ?? 0;
+  const visibleCourses = (Array.isArray(courses) ? courses : [])
+    .filter((course) => isCourseInWeek(course.weeks, currentWeek));
+
+  const sections = SCHEDULE_SECTIONS.map((section) => {
+    const periods = DEFAULT_PERIOD_TIMES.slice(section.startPeriod - 1, section.endPeriod);
+    const items = [];
+
+    for (const course of visibleCourses) {
+      const startP = Math.max(1, Number(course.startPeriod) || 1);
+      const endP = Math.max(startP, Number(course.endPeriod) || startP);
+      // 跳过与本时段无交集的课程，跨时段课程按边界裁剪
+      if (endP < section.startPeriod || startP > section.endPeriod) continue;
+      const clippedStart = Math.max(startP, section.startPeriod);
+      const clippedEnd = Math.min(endP, section.endPeriod);
+      items.push({
+        course,
+        dayOfWeek: Math.min(7, Math.max(1, Number(course.dayOfWeek) || 1)),
+        rowStart: clippedStart - section.startPeriod + 1,
+        rowSpan: clippedEnd - clippedStart + 1
+      });
+    }
+
+    // 占用单元格索引（day-period），用于只渲染未被课程覆盖的空位
+    const occupiedKeys = new Set();
+    for (const item of items) {
+      for (let r = item.rowStart; r < item.rowStart + item.rowSpan; r += 1) {
+        const periodNum = section.startPeriod + r - 1;
+        occupiedKeys.add(`${item.dayOfWeek}-${periodNum}`);
+      }
+    }
+
+    return {
+      ...section,
+      periods,
+      items,
+      occupiedKeys,
+      hasCourses: items.length > 0
+    };
+  });
+
+  return {
+    sections,
+    visibleCourses
+  };
+}
+
+/**
  * 获取当前正在进行、今日下一节以及今日全部课程
  */
-export function getCurrentAndNextCourse(courses, nowDate = new Date()) {
+export function getCurrentAndNextCourse(courses, nowDate = new Date(), currentWeek = 0) {
   const jsDay = nowDate.getDay();
   const todayDayOfWeek = jsDay === 0 ? 7 : jsDay;
   const nowMinutes = nowDate.getHours() * 60 + nowDate.getMinutes();
 
   const todayCourses = (Array.isArray(courses) ? courses : [])
-    .filter((course) => Number(course.dayOfWeek) === todayDayOfWeek)
+    .filter((course) => Number(course.dayOfWeek) === todayDayOfWeek && isCourseInWeek(course.weeks, currentWeek))
     .slice()
     .sort((a, b) => timeToMinutes(a.startTime) - timeToMinutes(b.startTime));
 

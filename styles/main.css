@@ -560,17 +560,39 @@ button {
   color: #ffffff;
 }
 
-/* 课表视图 */
+/* 课表视图：周次切换与上午/下午/晚上经典时间轴矩阵 */
+.week-switcher {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.week-select {
+  width: auto;
+  min-width: 132px;
+  min-height: 34px;
+  padding: 4px 8px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.mobile-schedule-toolbar {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
 .day-tabs {
   display: flex;
   gap: 6px;
   overflow-x: auto;
-  padding-bottom: 4px;
+  padding-bottom: 2px;
 }
 
 .day-tab {
   flex: 1;
-  min-width: 52px;
+  min-width: 54px;
   min-height: 38px;
   border-radius: 10px;
   border: 1px solid var(--border);
@@ -578,6 +600,7 @@ button {
   font-size: 13px;
   font-weight: 600;
   color: var(--text-muted);
+  white-space: nowrap;
 }
 
 .day-tab.active {
@@ -586,32 +609,269 @@ button {
   color: #ffffff;
 }
 
+.schedule-mobile-only.is-hidden {
+  display: none;
+}
+
+.schedule-desktop-matrix {
+  display: none;
+}
+
+.schedule-desktop-matrix.is-forced-visible {
+  display: block;
+}
+
+.mobile-day-sections {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.mobile-section-card {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-subtle);
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.mobile-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--border);
+}
+
+.mobile-section-empty {
+  text-align: center;
+  padding: 10px 6px;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+.mobile-course-chip {
+  width: 100%;
+}
+
+.mobile-course-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+}
+
 .timetable-wrap {
   overflow-x: auto;
 }
 
-.timetable-grid {
-  display: grid;
-  grid-template-columns: repeat(7, minmax(132px, 1fr));
-  gap: 8px;
-}
-
-.timetable-col {
-  background: var(--surface-subtle);
-  border-radius: var(--radius-sm);
-  padding: 8px;
+.timetable-matrix {
+  min-width: 780px;
   display: flex;
   flex-direction: column;
   gap: 8px;
-  min-height: 160px;
 }
 
-.timetable-col-head {
+.timetable-matrix-head {
+  display: grid;
+  grid-template-columns: 74px repeat(7, minmax(0, 1fr));
+  gap: 6px;
+  align-items: center;
+}
+
+.timetable-head-time,
+.timetable-head-day {
+  text-align: center;
+  padding: 8px 6px;
+  border-radius: 9px;
   font-size: 13px;
   font-weight: 700;
+  background: var(--surface-subtle);
+  color: var(--text-muted);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+}
+
+.timetable-head-day {
+  color: var(--text);
+}
+
+.timetable-today-col {
+  background: var(--primary-soft);
+  color: var(--primary);
+  border: 1px solid color-mix(in srgb, var(--primary) 35%, transparent);
+}
+
+.today-dot {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: var(--primary);
+  color: #ffffff;
+}
+
+.timetable-section-band {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 12px;
+  border-radius: 9px;
+  background: var(--surface-subtle);
+  border: 1px solid var(--border);
+  font-size: 12px;
+}
+
+.section-band-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.section-band-time,
+.section-band-count {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.section-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.section-pill-morning {
+  background: rgba(14, 165, 233, 0.14);
+  color: #0284c7;
+}
+
+.section-pill-afternoon {
+  background: rgba(245, 158, 11, 0.16);
+  color: #b45309;
+}
+
+.section-pill-evening {
+  background: rgba(124, 58, 237, 0.14);
+  color: #6d28d9;
+}
+
+[data-theme="dark"] .section-pill-morning { color: #38bdf8; }
+[data-theme="dark"] .section-pill-afternoon { color: #fbbf24; }
+[data-theme="dark"] .section-pill-evening { color: #a78bfa; }
+
+.timetable-section-grid {
+  display: grid;
+  grid-template-columns: 74px repeat(7, minmax(0, 1fr));
+  grid-template-rows: repeat(4, minmax(56px, auto));
+  gap: 6px;
+}
+
+.timetable-period-cell {
+  border-radius: 9px;
+  background: var(--surface-subtle);
+  padding: 6px 4px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  line-height: 1.25;
+  font-variant-numeric: tabular-nums;
+}
+
+.timetable-period-cell strong {
+  font-size: 12px;
+  color: var(--text);
+}
+
+.timetable-period-cell span {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.timetable-empty-cell {
+  border: 1px dashed var(--border);
+  border-radius: 9px;
+  background: transparent;
+  color: transparent;
+  font-size: 16px;
+  font-weight: 600;
+  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+
+.timetable-empty-cell:hover {
+  background: var(--primary-soft);
+  border-color: color-mix(in srgb, var(--primary) 40%, transparent);
+  color: var(--primary);
+}
+
+.timetable-today-cell {
+  background: color-mix(in srgb, var(--primary-soft) 45%, transparent);
+}
+
+.matrix-course-card {
+  --course-color: #2563eb;
+  text-align: left;
+  border: 1px solid color-mix(in srgb, var(--course-color) 28%, transparent);
+  border-left: 4px solid var(--course-color);
+  border-radius: 10px;
+  padding: 8px 9px;
+  background: color-mix(in srgb, var(--course-color) 11%, var(--surface));
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.05);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  overflow: hidden;
+  transition: transform 0.12s ease, box-shadow 0.12s ease;
+}
+
+.matrix-course-card:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 6px 14px rgba(15, 23, 42, 0.1);
+}
+
+.matrix-course-name {
+  font-size: 13px;
+  line-height: 1.3;
+  color: var(--text);
+}
+
+.matrix-course-meta {
+  font-size: 11px;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.matrix-course-weeks {
+  margin-top: auto;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--course-color);
+}
+
+.timetable-break-band {
   text-align: center;
-  padding-bottom: 4px;
-  border-bottom: 1px solid var(--border);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-muted);
+  padding: 5px 10px;
+  border-radius: 8px;
+  border: 1px dashed var(--border);
+  background: color-mix(in srgb, var(--surface-subtle) 55%, transparent);
+  letter-spacing: 0.04em;
 }
 
 .course-chip {
@@ -634,6 +894,17 @@ button {
 .course-chip span {
   font-size: 11px;
   color: var(--text-muted);
+}
+
+@media (min-width: 768px) {
+  .mobile-schedule-toolbar,
+  .schedule-mobile-only {
+    display: none;
+  }
+
+  .schedule-desktop-matrix {
+    display: block;
+  }
 }
 
 /* 学习模块 */

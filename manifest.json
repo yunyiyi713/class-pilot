@@ -1,0 +1,17 @@
+{
+  "name": "ClassPilot · 学委点名与课表学习工作台",
+  "short_name": "ClassPilot",
+  "description": "纯前端 Local-First 学委点名、上午/下午/晚上分区课表与艾宾浩斯智能学习工作台",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#f6f8fc",
+  "theme_color": "#2563eb",
+  "icons": [
+    {
+      "src": "./assets/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

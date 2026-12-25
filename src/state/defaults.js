@@ -10,6 +10,7 @@ export function buildDefaultState(nowDate = new Date()) {
   return {
     theme: 'light',
     className: '软工26-1班',
+    currentWeek: 0,
     courses: [
       {
         id: 'c_ds',
@@ -114,6 +115,32 @@ export function buildDefaultState(nowDate = new Date()) {
         endTime: '17:40',
         weeks: '1-12',
         color: '#0d9488'
+      },
+      {
+        id: 'c_test_lab',
+        name: '软件测试实验',
+        teacher: '林致远老师',
+        location: '实验楼B304',
+        dayOfWeek: 4,
+        startPeriod: 3,
+        endPeriod: 4,
+        startTime: '10:00',
+        endTime: '11:40',
+        weeks: '1-15(单)',
+        color: '#2563eb'
+      },
+      {
+        id: 'c_acm',
+        name: '算法竞赛实践',
+        teacher: '高翔老师',
+        location: '创新中心A201',
+        dayOfWeek: 2,
+        startPeriod: 9,
+        endPeriod: 10,
+        startTime: '19:00',
+        endTime: '20:40',
+        weeks: '2-16(双)',
+        color: '#7c3aed'
       }
     ],
     students: [
