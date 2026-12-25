@@ -45,9 +45,9 @@ export function diffDays(fromDate, toDate) {
 }
 
 /**
- * 创建初始 stage=0 的艾宾浩斯复习条目
+ * 创建初始 stage=0 的艾宾浩斯复习条目（支持可选 answer 答案解析用于闪卡自测）
  */
-export function createReviewItem({ courseId = '', courseName = '', topic = '', source = '手动添加', nowDate = new Date() }) {
+export function createReviewItem({ courseId = '', courseName = '', topic = '', answer = '', source = '手动添加', nowDate = new Date() }) {
   const cleanTopic = String(topic || '').trim();
   if (!cleanTopic) {
     throw new Error('复习主题不能为空');
@@ -58,6 +58,7 @@ export function createReviewItem({ courseId = '', courseName = '', topic = '', s
     courseId: String(courseId || ''),
     courseName: String(courseName || '通用课程'),
     topic: cleanTopic,
+    answer: String(answer || '').trim(),
     source: String(source || '手动添加'),
     stage: 0,
     mastered: false,
@@ -159,4 +160,84 @@ export function formatDeadlineNotice(deadlines, courseMap = {}, nowDate = new Da
   });
   lines.push('请大家合理安排时间，按时提交。');
   return lines.join('\n');
+}
+
+/**
+ * 百分制成绩换算为 GPA（支持国内高校通用 4.0 分段制与 5.0 制）
+ */
+export function scoreToGpa(score, scale = '4.0') {
+  const numeric = Number(score);
+  if (!Number.isFinite(numeric) || numeric < 60) return 0;
+
+  if (scale === '5.0') {
+    const gpa = (numeric - 50) / 10;
+    return Math.min(5, Math.max(0, Math.round(gpa * 100) / 100));
+  }
+
+  if (numeric >= 90) return 4.0;
+  if (numeric >= 85) return 3.7;
+  if (numeric >= 82) return 3.3;
+  if (numeric >= 78) return 3.0;
+  if (numeric >= 75) return 2.7;
+  if (numeric >= 72) return 2.3;
+  if (numeric >= 68) return 2.0;
+  if (numeric >= 64) return 1.5;
+  return 1.0;
+}
+
+/**
+ * 计算多门课程的加权均分与加权 GPA
+ * gradeItems: [{ credit, targetTotal }]（也兼容 score 字段）
+ */
+export function calculateWeightedGpa(gradeItems, scale = '4.0') {
+  const safeList = (Array.isArray(gradeItems) ? gradeItems : []).filter((item) => Number(item?.credit) > 0);
+  if (safeList.length === 0) {
+    return { totalCredits: 0, weightedScore: 0, weightedGpa: 0, count: 0 };
+  }
+
+  let totalCredits = 0;
+  let scoreSum = 0;
+  let gpaSum = 0;
+
+  for (const item of safeList) {
+    const credit = Number(item.credit);
+    const score = Number(item.targetTotal ?? item.score ?? 0);
+    totalCredits += credit;
+    scoreSum += score * credit;
+    gpaSum += scoreToGpa(score, scale) * credit;
+  }
+
+  return {
+    totalCredits: Math.round(totalCredits * 100) / 100,
+    weightedScore: Math.round((scoreSum / totalCredits) * 100) / 100,
+    weightedGpa: Math.round((gpaSum / totalCredits) * 100) / 100,
+    count: safeList.length
+  };
+}
+
+/**
+ * 反推期末保分：给定平时成绩、平时占比与目标总评，计算期末至少需要考多少分
+ * regularWeight 支持 0..1 小数或 0..100 百分比
+ */
+export function calculateRequiredFinalScore({ regularScore, regularWeight, targetTotal }) {
+  const regScore = Number(regularScore) || 0;
+  const target = Number(targetTotal) || 0;
+  let weight = Number(regularWeight);
+  if (!Number.isFinite(weight)) weight = 0.4;
+  if (weight > 1) weight /= 100;
+  weight = Math.min(0.95, Math.max(0, weight));
+
+  const finalWeight = 1 - weight;
+  const rawRequired = (target - regScore * weight) / finalWeight;
+  const requiredScore = Math.round(rawRequired * 10) / 10;
+
+  let status = 'achievable';
+  if (requiredScore <= 0) status = 'alreadyMet';
+  else if (requiredScore > 100) status = 'impossible';
+
+  return {
+    requiredScore,
+    finalWeightPercent: Math.round(finalWeight * 100),
+    status
+  };
 }

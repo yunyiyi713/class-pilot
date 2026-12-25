@@ -1,9 +1,11 @@
 /**
- * 专注学习视图：课程 DDL 清单 + 班级通知、艾宾浩斯复习队列、课程绑定番茄钟
+ * 专注学习视图：课程绑定番茄钟、闪卡主动回忆（艾宾浩斯打通）、GPA 绩点与期末保分反推、DDL 作业清单
  */
 import {
   EBBINGHAUS_INTERVALS,
   advanceReviewItem,
+  calculateRequiredFinalScore,
+  calculateWeightedGpa,
   createReviewItem,
   formatDateKey,
   formatDeadlineNotice,
@@ -17,6 +19,7 @@ let pomoRemainingSec = 25 * 60;
 let pomoRunning = false;
 let pomoTimerId = null;
 let pomoCourseId = '';
+let revealedCardIds = new Set();
 
 function formatMmSs(totalSeconds) {
   const m = String(Math.floor(totalSeconds / 60)).padStart(2, '0');
@@ -38,6 +41,10 @@ export function renderStudyView(container, state, actions, routeParams = {}) {
   const upcomingReviews = state.reviewItems.filter((item) => !item.mastered && !dueReviews.some((d) => d.id === item.id));
   const masteredCount = state.reviewItems.filter((item) => item.mastered).length;
   const courseFocusMin = state.focusMinutesByCourse?.[pomoCourseId] || 0;
+
+  const gpaScale = state.gpaScale === '5.0' ? '5.0' : '4.0';
+  const gradeItems = Array.isArray(state.gradeItems) ? state.gradeItems : [];
+  const gpaSummary = calculateWeightedGpa(gradeItems, gpaScale);
 
   container.innerHTML = `
     <div class="view-stack">
@@ -73,34 +80,126 @@ export function renderStudyView(container, state, actions, routeParams = {}) {
         <section class="card">
           <div class="card-header">
             <div>
-              <h2 class="card-title">艾宾浩斯复习队列</h2>
-              <p class="card-sub">今日到期 <strong>${dueReviews.length}</strong> 项 · 即将复习 ${upcomingReviews.length} · 已掌握 ${masteredCount}</p>
+              <h2 class="card-title">闪卡主动回忆 · 艾宾浩斯</h2>
+              <p class="card-sub">今日到期 <strong>${dueReviews.length}</strong> · 即将 ${upcomingReviews.length} · 已掌握 ${masteredCount}</p>
             </div>
           </div>
 
-          <form id="study-add-review-form" class="row-actions" style="margin-bottom: 12px;">
-            <input class="input" id="study-review-topic" style="flex:1;min-width:160px;" placeholder="新增复习主题，如：B+树分裂规则" required>
-            <button class="btn btn-primary" type="submit">添加</button>
+          <form id="study-add-review-form" class="view-stack" style="gap: 8px; margin-bottom: 12px;">
+            <input class="input" id="study-review-topic" placeholder="正面问题 / 考点，如：B+树与B树的区别" required>
+            <div class="row-actions">
+              <input class="input" id="study-review-answer" style="flex:1;min-width:160px;" placeholder="背面答案 / 解析（可选，用于翻卡自测）">
+              <button class="btn btn-primary" type="submit">添加</button>
+            </div>
           </form>
 
           ${dueReviews.length === 0
-            ? `<div class="empty-state">今日到期复习已清空！</div>`
+            ? `<div class="empty-state">今日到期闪卡已全部自测完成！</div>`
             : `<div class="timeline">
-                ${dueReviews.map((item) => `
-                  <div class="list-item" style="flex-direction:column;gap:8px;">
-                    <div style="width:100%;">
-                      <div class="item-title">${escapeHtml(item.topic)}</div>
-                      <div class="item-meta">${escapeHtml(item.courseName)} · ${escapeHtml(item.source)} · 阶段 ${item.stage + 1}/${EBBINGHAUS_INTERVALS.length}</div>
+                ${dueReviews.map((item) => {
+                  const isRevealed = revealedCardIds.has(item.id);
+                  const hasAnswer = Boolean(item.answer && item.answer.trim());
+                  return `
+                    <div class="flashcard">
+                      <div>
+                        <div class="item-title">${escapeHtml(item.topic)}</div>
+                        <div class="item-meta">${escapeHtml(item.courseName)} · ${escapeHtml(item.source)} · 阶段 ${item.stage + 1}/${EBBINGHAUS_INTERVALS.length}</div>
+                      </div>
+                      ${isRevealed
+                        ? `<div class="flashcard-answer">${hasAnswer ? escapeHtml(item.answer) : '（未填写背面解析，可凭回忆自评掌握情况）'}</div>`
+                        : ''}
+                      <div class="row-actions">
+                        ${!isRevealed
+                          ? `<button class="btn btn-sm" data-card-reveal="${escapeHtml(item.id)}" type="button">${hasAnswer ? '翻看答案' : '展开自评'}</button>`
+                          : `
+                            <button class="btn btn-sm btn-primary" data-rev-pass="${escapeHtml(item.id)}" type="button">已掌握（推进）</button>
+                            <button class="btn btn-sm" data-rev-reset="${escapeHtml(item.id)}" type="button">需重学（明天）</button>
+                          `}
+                      </div>
                     </div>
-                    <div class="row-actions">
-                      <button class="btn btn-sm btn-primary" data-rev-pass="${escapeHtml(item.id)}" type="button">已掌握（推进）</button>
-                      <button class="btn btn-sm" data-rev-reset="${escapeHtml(item.id)}" type="button">需重学（明天）</button>
-                    </div>
-                  </div>
-                `).join('')}
+                  `;
+                }).join('')}
               </div>`}
         </section>
       </div>
+
+      <section class="card">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">GPA 绩点与期末保分反推</h2>
+            <p class="card-sub">录入平时分与占比，自动计算“期末至少考多少分”</p>
+          </div>
+          <div class="row-actions">
+            <select class="select" id="gpa-scale-select" style="width:auto;">
+              <option value="4.0" ${gpaScale === '4.0' ? 'selected' : ''}>4.0 分段制</option>
+              <option value="5.0" ${gpaScale === '5.0' ? 'selected' : ''}>5.0 换算制</option>
+            </select>
+            <button class="btn btn-sm" id="gpa-sync-courses" type="button">同步课表课程</button>
+          </div>
+        </div>
+
+        <div class="gpa-summary-bar">
+          <div class="stat-box">
+            <div class="stat-value" style="color:var(--primary)">${gpaSummary.weightedGpa.toFixed(2)}</div>
+            <div class="stat-label">预计加权 GPA</div>
+          </div>
+          <div class="stat-box">
+            <div class="stat-value">${gpaSummary.weightedScore.toFixed(1)}</div>
+            <div class="stat-label">预计加权均分</div>
+          </div>
+          <div class="stat-box">
+            <div class="stat-value">${gpaSummary.totalCredits}</div>
+            <div class="stat-label">总学分（${gpaSummary.count}门）</div>
+          </div>
+        </div>
+
+        <form id="gpa-add-form" class="row-actions" style="margin-bottom:12px;">
+          <input class="input" id="gpa-name" style="flex:1.4;min-width:130px;" placeholder="课程名" required>
+          <input class="input" id="gpa-credit" type="number" step="0.5" min="0.5" max="12" style="width:82px;" placeholder="学分" value="3">
+          <input class="input" id="gpa-reg" type="number" min="0" max="100" style="width:86px;" placeholder="平时分" value="88">
+          <input class="input" id="gpa-weight" type="number" min="0" max="95" style="width:92px;" placeholder="平时占比%" value="40">
+          <input class="input" id="gpa-target" type="number" min="0" max="100" style="width:86px;" placeholder="目标分" value="85">
+          <button class="btn btn-primary" type="submit">添加</button>
+        </form>
+
+        ${gradeItems.length === 0
+          ? `<div class="empty-state">暂无课程，点击右上角“同步课表课程”或手动添加。</div>`
+          : `<div class="timeline">
+              ${gradeItems.map((item) => {
+                const req = calculateRequiredFinalScore({
+                  regularScore: item.regularScore,
+                  regularWeight: item.regularWeight,
+                  targetTotal: item.targetTotal
+                });
+                const badgeClass = req.status === 'alreadyMet'
+                  ? 'badge-present'
+                  : req.status === 'impossible'
+                    ? 'badge-absent'
+                    : 'badge-leave';
+                const labelText = req.status === 'alreadyMet'
+                  ? '已锁定目标'
+                  : req.status === 'impossible'
+                    ? `需考 ${req.requiredScore}（超满分）`
+                    : `期末需 ≥ ${req.requiredScore}`;
+
+                return `
+                  <div class="gpa-row">
+                    <div>
+                      <div class="item-title">${escapeHtml(item.courseName)}</div>
+                      <div class="item-meta">期末占比 ${req.finalWeightPercent}% · <span class="badge ${badgeClass}">${labelText}</span></div>
+                    </div>
+                    <div class="gpa-inputs">
+                      <label class="field"><span>学分</span><input class="input input-xs" type="number" step="0.5" min="0.5" data-gpa-id="${escapeHtml(item.id)}" data-gpa-field="credit" value="${Number(item.credit) || 0}"></label>
+                      <label class="field"><span>平时</span><input class="input input-xs" type="number" min="0" max="100" data-gpa-id="${escapeHtml(item.id)}" data-gpa-field="regularScore" value="${Number(item.regularScore) || 0}"></label>
+                      <label class="field"><span>占比%</span><input class="input input-xs" type="number" min="0" max="95" data-gpa-id="${escapeHtml(item.id)}" data-gpa-field="regularWeight" value="${Number(item.regularWeight) || 0}"></label>
+                      <label class="field"><span>目标</span><input class="input input-xs" type="number" min="0" max="100" data-gpa-id="${escapeHtml(item.id)}" data-gpa-field="targetTotal" value="${Number(item.targetTotal) || 0}"></label>
+                    </div>
+                    <button class="btn btn-sm btn-danger" data-gpa-del="${escapeHtml(item.id)}" type="button">删</button>
+                  </div>
+                `;
+              }).join('')}
+            </div>`}
+      </section>
 
       <section class="card">
         <div class="card-header">
@@ -199,8 +298,10 @@ export function renderStudyView(container, state, actions, routeParams = {}) {
 
   container.querySelector('#study-add-review-form')?.addEventListener('submit', (e) => {
     e.preventDefault();
-    const input = container.querySelector('#study-review-topic');
-    const topic = input.value.trim();
+    const topicInput = container.querySelector('#study-review-topic');
+    const answerInput = container.querySelector('#study-review-answer');
+    const topic = topicInput.value.trim();
+    const answer = answerInput.value.trim();
     if (!topic) return;
     const course = courseMap[pomoCourseId];
     actions.updateState((draft) => {
@@ -208,17 +309,27 @@ export function renderStudyView(container, state, actions, routeParams = {}) {
         courseId: pomoCourseId,
         courseName: course?.name || '通用课程',
         topic,
-        source: '主动添加'
+        answer,
+        source: '闪卡自建'
       }));
     });
-    showToast('已加入艾宾浩斯复习队列', 'success');
+    showToast('已添加闪卡并加入艾宾浩斯队列', 'success');
+  });
+
+  container.querySelectorAll('[data-card-reveal]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      revealedCardIds.add(btn.dataset.cardReveal);
+      renderStudyView(container, state, actions);
+    });
   });
 
   container.querySelectorAll('[data-rev-pass]').forEach((btn) => {
     btn.addEventListener('click', () => {
+      const id = btn.dataset.revPass;
+      revealedCardIds.delete(id);
       actions.updateState((draft) => {
         draft.reviewItems = draft.reviewItems.map((item) => (
-          item.id === btn.dataset.revPass ? advanceReviewItem(item, true) : item
+          item.id === id ? advanceReviewItem(item, true) : item
         ));
       });
       showToast('已推进到下一复习周期', 'success');
@@ -227,12 +338,84 @@ export function renderStudyView(container, state, actions, routeParams = {}) {
 
   container.querySelectorAll('[data-rev-reset]').forEach((btn) => {
     btn.addEventListener('click', () => {
+      const id = btn.dataset.revReset;
+      revealedCardIds.delete(id);
       actions.updateState((draft) => {
         draft.reviewItems = draft.reviewItems.map((item) => (
-          item.id === btn.dataset.revReset ? advanceReviewItem(item, false) : item
+          item.id === id ? advanceReviewItem(item, false) : item
         ));
       });
       showToast('已安排明天重新复习', 'info');
+    });
+  });
+
+  container.querySelector('#gpa-scale-select')?.addEventListener('change', (e) => {
+    actions.updateState((draft) => {
+      draft.gpaScale = e.target.value;
+    });
+  });
+
+  container.querySelector('#gpa-sync-courses')?.addEventListener('click', () => {
+    actions.updateState((draft) => {
+      if (!Array.isArray(draft.gradeItems)) draft.gradeItems = [];
+      const existingNames = new Set(draft.gradeItems.map((g) => g.courseName));
+      let added = 0;
+      draft.courses.forEach((course) => {
+        if (!existingNames.has(course.name)) {
+          existingNames.add(course.name);
+          draft.gradeItems.push({
+            id: `g_${course.id}_${Date.now()}`,
+            courseName: course.name,
+            credit: 3,
+            regularScore: 88,
+            regularWeight: 40,
+            targetTotal: 85
+          });
+          added += 1;
+        }
+      });
+      if (added > 0) showToast(`已同步 ${added} 门课程到保分计算器`, 'success');
+      else showToast('课表课程已全部在列表中', 'info');
+    });
+  });
+
+  container.querySelector('#gpa-add-form')?.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const courseName = container.querySelector('#gpa-name').value.trim();
+    if (!courseName) return;
+    actions.updateState((draft) => {
+      if (!Array.isArray(draft.gradeItems)) draft.gradeItems = [];
+      draft.gradeItems.push({
+        id: `g_${Date.now()}`,
+        courseName,
+        credit: Number(container.querySelector('#gpa-credit').value) || 3,
+        regularScore: Number(container.querySelector('#gpa-reg').value) || 0,
+        regularWeight: Number(container.querySelector('#gpa-weight').value) || 40,
+        targetTotal: Number(container.querySelector('#gpa-target').value) || 85
+      });
+    });
+    showToast('已添加保分计算课程', 'success');
+  });
+
+  container.querySelectorAll('[data-gpa-id]').forEach((input) => {
+    input.addEventListener('change', () => {
+      const id = input.dataset.gpaId;
+      const field = input.dataset.gpaField;
+      actions.updateState((draft) => {
+        draft.gradeItems = (draft.gradeItems || []).map((item) => (
+          item.id === id ? { ...item, [field]: Number(input.value) || 0 } : item
+        ));
+      });
+    });
+  });
+
+  container.querySelectorAll('[data-gpa-del]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const id = btn.dataset.gpaDel;
+      actions.updateState((draft) => {
+        draft.gradeItems = (draft.gradeItems || []).filter((item) => item.id !== id);
+      });
+      showToast('已删除该课程保分条目', 'info');
     });
   });
 

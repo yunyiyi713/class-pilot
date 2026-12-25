@@ -12,6 +12,7 @@ import {
 } from '../core/scheduleParser.js';
 import { encodeSharePayload } from '../core/shareCodec.js';
 import { exportFullBackup, importFullBackup, resetToDemoState } from '../state/store.js';
+import { openImageImportDialog } from './imageImportModal.js';
 import { copyText, downloadTextFile, escapeHtml, showToast } from './toast.js';
 
 const WEEKDAYS = [
@@ -153,6 +154,7 @@ export function renderScheduleView(container, state, actions) {
             <p class="card-sub">点击任意课程可编辑或删除</p>
           </div>
           <div class="row-actions">
+            <button class="btn btn-sm" id="sch-ocr-image" type="button">图片识课表</button>
             <button class="btn btn-primary btn-sm" id="sch-add-course" type="button">+ 新增课程</button>
             <button class="btn btn-sm" id="sch-share-link" type="button">生成分享链接</button>
           </div>
@@ -210,6 +212,7 @@ export function renderScheduleView(container, state, actions) {
             </div>
 
             <div class="row-actions">
+              <button class="btn" id="sch-ocr-image-alt" type="button">拍照/截图识课表</button>
               <button class="btn" id="sch-parse-text" type="button">智能解析文本</button>
               <button class="btn btn-primary" id="sch-apply-import" type="button" ${parsedPreviewCourses.length === 0 ? 'disabled' : ''}>导入预览结果 (${parsedPreviewCourses.length})</button>
             </div>
@@ -245,6 +248,14 @@ export function renderScheduleView(container, state, actions) {
       </div>
     </div>
   `;
+
+  container.querySelector('#sch-ocr-image')?.addEventListener('click', () => {
+    openImageImportDialog({ mode: 'schedule', state, actions });
+  });
+
+  container.querySelector('#sch-ocr-image-alt')?.addEventListener('click', () => {
+    openImageImportDialog({ mode: 'schedule', state, actions });
+  });
 
   container.querySelector('#sch-add-course')?.addEventListener('click', () => {
     openCourseEditorDialog(null, actions);

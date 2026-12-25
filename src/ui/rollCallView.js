@@ -4,14 +4,17 @@
 import {
   ATTENDANCE_STATUS,
   PICK_STRATEGIES,
+  buildAttendanceWorkbookSheets,
   summarizeAttendance,
   computeStudentWeights,
   pickWeightedStudent,
   formatAttendanceReport,
   exportAttendanceCsv
 } from '../core/attendanceEngine.js';
+import { buildXlsxWorkbook } from '../core/xlsxBuilder.js';
 import { getCurrentAndNextCourse } from '../core/scheduleParser.js';
 import { createReviewItem, formatDateKey } from '../core/studyEngine.js';
+import { openImageImportDialog } from './imageImportModal.js';
 import { copyText, downloadTextFile, escapeHtml, showToast } from './toast.js';
 
 let selectedCourseId = '';
@@ -122,9 +125,12 @@ export function renderRollCallView(container, state, actions, routeParams = {}) 
         <div class="card-header" style="margin-bottom: 4px;">
           <div>
             <h2 class="card-title">线下快速点名</h2>
-            <p class="card-sub">单手点选状态，实时统计并生成群考勤通报</p>
+            <p class="card-sub">单手点选状态，实时统计并导出 Excel / 群通报</p>
           </div>
-          <button class="btn btn-sm" id="rc-manage-roster" type="button">花名册 (${state.students.length})</button>
+          <div class="row-actions">
+            <button class="btn btn-sm" id="rc-ocr-roster" type="button">图片识名单</button>
+            <button class="btn btn-sm" id="rc-manage-roster" type="button">花名册 (${state.students.length})</button>
+          </div>
         </div>
 
         <div class="grid-2" style="gap: 10px;">
@@ -154,6 +160,7 @@ export function renderRollCallView(container, state, actions, routeParams = {}) 
             ${Object.entries(PICK_STRATEGIES).map(([key, label]) => `<option value="${key}" ${key === selectedStrategy ? 'selected' : ''}>${escapeHtml(label.split('（')[0])}</option>`).join('')}
           </select>
           <button class="btn" id="rc-copy-report" type="button">复制通报</button>
+          <button class="btn btn-primary" id="rc-export-xlsx" type="button">导出 Excel (.xlsx)</button>
           <button class="btn" id="rc-export-csv" type="button">导出 CSV</button>
         </div>
 
@@ -224,6 +231,10 @@ export function renderRollCallView(container, state, actions, routeParams = {}) 
     selectedStrategy = e.target.value;
   });
 
+  container.querySelector('#rc-ocr-roster')?.addEventListener('click', () => {
+    openImageImportDialog({ mode: 'roster', state, actions });
+  });
+
   container.querySelector('#rc-manage-roster')?.addEventListener('click', () => {
     openRosterDialog(state, actions);
   });
@@ -277,6 +288,28 @@ export function renderRollCallView(container, state, actions, routeParams = {}) 
       statusMap: currentRecord.statuses
     });
     copyText(report, '考勤通报已复制，可直接粘贴到班级群');
+  });
+
+  container.querySelector('#rc-export-xlsx')?.addEventListener('click', () => {
+    const sheets = buildAttendanceWorkbookSheets({
+      course,
+      date: selectedDate,
+      students: state.students,
+      allRecords: state.attendanceRecords
+    });
+    const bytes = buildXlsxWorkbook(sheets);
+    const blob = new Blob([bytes], {
+      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+    });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `考勤汇总_${course?.name || 'course'}_${selectedDate}.xlsx`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    showToast('已导出 3 工作表 Excel（明细/矩阵/汇总）', 'success');
   });
 
   container.querySelector('#rc-export-csv')?.addEventListener('click', () => {

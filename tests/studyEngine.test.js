@@ -6,7 +6,10 @@ import {
   advanceReviewItem,
   getDueReviewItems,
   sortDeadlines,
-  formatDeadlineNotice
+  formatDeadlineNotice,
+  scoreToGpa,
+  calculateWeightedGpa,
+  calculateRequiredFinalScore
 } from '../src/core/studyEngine.js';
 
 test('艾宾浩斯复习项创建、推进、遗忘重置与掌握终态正确', () => {
@@ -59,4 +62,40 @@ test('sortDeadlines 与 formatDeadlineNotice 正确排序并输出群提醒文�
   assert.match(notice, /今天截止/);
   assert.match(notice, /剩 5 天/);
   assert.doesNotMatch(notice, /听力打卡/);
+});
+
+test('闪卡 answer 字段与 GPA 绩点 / 期末保分反推计算准确', () => {
+  const card = createReviewItem({
+    courseId: 'c1',
+    courseName: '数据结构',
+    topic: '快排平均时间复杂度',
+    answer: 'O(n log n)，最坏 O(n^2)',
+    nowDate: '2026-10-01'
+  });
+  assert.equal(card.answer, 'O(n log n)，最坏 O(n^2)');
+  const advanced = advanceReviewItem(card, true, '2026-10-02');
+  assert.equal(advanced.answer, 'O(n log n)，最坏 O(n^2)');
+
+  assert.equal(scoreToGpa(92, '4.0'), 4.0);
+  assert.equal(scoreToGpa(86, '4.0'), 3.7);
+  assert.equal(scoreToGpa(58, '4.0'), 0);
+  assert.equal(scoreToGpa(90, '5.0'), 4.0);
+
+  const gpa = calculateWeightedGpa([
+    { credit: 4, targetTotal: 90 },
+    { credit: 2, targetTotal: 80 }
+  ], '4.0');
+  assert.equal(gpa.totalCredits, 6);
+  assert.equal(gpa.weightedScore, 86.67);
+  assert.equal(gpa.weightedGpa, 3.67);
+
+  const ok = calculateRequiredFinalScore({ regularScore: 90, regularWeight: 40, targetTotal: 84 });
+  assert.equal(ok.requiredScore, 80);
+  assert.equal(ok.status, 'achievable');
+
+  const impossible = calculateRequiredFinalScore({ regularScore: 60, regularWeight: 50, targetTotal: 90 });
+  assert.equal(impossible.status, 'impossible');
+
+  const met = calculateRequiredFinalScore({ regularScore: 95, regularWeight: 90, targetTotal: 80 });
+  assert.equal(met.status, 'alreadyMet');
 });

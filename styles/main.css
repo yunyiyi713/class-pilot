@@ -694,6 +694,8 @@ button {
 /* 原生 dialog 模态框 */
 dialog.modal {
   width: min(520px, calc(100vw - 24px));
+  max-height: 90dvh;
+  overflow-y: auto;
   border: 1px solid var(--border);
   border-radius: var(--radius);
   background: var(--surface);
@@ -702,9 +704,143 @@ dialog.modal {
   box-shadow: 0 20px 50px rgba(2, 6, 23, 0.35);
 }
 
+dialog.modal-lg {
+  width: min(760px, calc(100vw - 20px));
+}
+
 dialog.modal::backdrop {
   background: rgba(2, 6, 23, 0.45);
   backdrop-filter: blur(2px);
+}
+
+/* 图片识别弹窗 */
+.engine-tabs {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.config-panel {
+  background: var(--surface-subtle);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 10px 12px;
+  margin-bottom: 10px;
+}
+
+.config-panel summary {
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.dropzone {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  min-height: 120px;
+  padding: 14px;
+  border: 2px dashed var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-subtle);
+  cursor: pointer;
+  transition: border-color 0.16s ease, background 0.16s ease;
+}
+
+.dropzone.dragover {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+}
+
+.dropzone-preview {
+  max-height: 220px;
+  max-width: 100%;
+  border-radius: 8px;
+  object-fit: contain;
+}
+
+.ocr-table-wrap {
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+.ocr-preview-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.ocr-preview-table th,
+.ocr-preview-table td {
+  padding: 6px;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+}
+
+.ocr-preview-table th {
+  background: var(--surface-subtle);
+  font-weight: 700;
+  color: var(--text-muted);
+}
+
+.input-xs {
+  min-height: 32px;
+  padding: 4px 8px;
+  font-size: 13px;
+}
+
+/* 闪卡主动回忆自测 */
+.flashcard {
+  width: 100%;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 14px;
+  background: var(--surface-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.flashcard-answer {
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--surface);
+  border-left: 3px solid var(--primary);
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+/* GPA 保分反推器 */
+.gpa-summary-bar {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.gpa-row {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 8px;
+  padding: 12px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-subtle);
+}
+
+.gpa-inputs {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+
+@media (min-width: 768px) {
+  .gpa-row {
+    grid-template-columns: 1.2fr 2fr auto;
+    align-items: center;
+  }
 }
 
 /* Toast 提示 */

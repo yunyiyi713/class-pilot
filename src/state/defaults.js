@@ -184,6 +184,7 @@ export function buildDefaultState(nowDate = new Date()) {
         courseId: 'c_ds',
         courseName: '数据结构与算法',
         topic: 'KMP 算法 next 数组求解步骤',
+        answer: 'next[j] 表示模式串前缀 p[0..j-1] 的最长相等真前后缀长度。失配时主串指针不回退，模式串跳至 next[j] 继续比较，整体时间复杂度 O(n+m)。',
         source: '课堂重点',
         stage: 0,
         mastered: false,
@@ -196,6 +197,7 @@ export function buildDefaultState(nowDate = new Date()) {
         courseId: 'c_dm',
         courseName: '离散数学',
         topic: '等价关系与偏序关系的哈斯图判定',
+        answer: '等价关系需满足自反、对称、传递（划分等价类）；偏序关系需满足自反、反对称、传递，哈斯图省略自环和传递边，按层级自下而上绘制。',
         source: '课堂重点',
         stage: 1,
         mastered: false,
@@ -208,6 +210,7 @@ export function buildDefaultState(nowDate = new Date()) {
         courseId: 'c_math',
         courseName: '高等数学(上)',
         topic: '洛必达法则适用条件与泰勒展开',
+        answer: '仅适用于 0/0 或 ∞/∞ 型未定式，且要求去心邻域内可导、分母导数不为 0、导数比极限存在或为 ∞。复杂乘除优先用泰勒展开到首个非零项。',
         source: '考勤补学',
         stage: 0,
         mastered: false,
@@ -216,6 +219,33 @@ export function buildDefaultState(nowDate = new Date()) {
         lastReviewedAt: null
       }
     ],
+    gradeItems: [
+      {
+        id: 'g_ds',
+        courseName: '数据结构与算法',
+        credit: 4,
+        regularScore: 90,
+        regularWeight: 40,
+        targetTotal: 88
+      },
+      {
+        id: 'g_math',
+        courseName: '高等数学(上)',
+        credit: 5,
+        regularScore: 84,
+        regularWeight: 30,
+        targetTotal: 85
+      },
+      {
+        id: 'g_dm',
+        courseName: '离散数学',
+        credit: 3,
+        regularScore: 92,
+        regularWeight: 40,
+        targetTotal: 90
+      }
+    ],
+    gpaScale: '4.0',
     focusMinutesByCourse: {
       c_ds: 50,
       c_math: 25
