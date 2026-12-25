@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="description" content="ClassPilot：纯前端 Local-First 学委点名、课表协同与艾宾浩斯智能学习工作台">
+  <title>ClassPilot · 学委点名与课表学习工作台</title>
+  <link rel="stylesheet" href="./styles/main.css">
+</head>
+<body>
+  <header class="app-header">
+    <div class="header-inner">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">CP</div>
+        <div style="min-width: 0;">
+          <div class="brand-title">ClassPilot</div>
+          <div class="brand-sub" id="brand-subtitle">软工26-1班 · Local-First</div>
+        </div>
+      </div>
+
+      <nav class="desktop-nav" aria-label="主导航">
+        <button class="nav-btn" data-tab="dashboard" type="button">今日</button>
+        <button class="nav-btn" data-tab="rollcall" type="button">点名</button>
+        <button class="nav-btn" data-tab="schedule" type="button">课表</button>
+        <button class="nav-btn" data-tab="study" type="button">学习</button>
+      </nav>
+
+      <div class="header-actions">
+        <button class="icon-btn" id="theme-toggle-btn" type="button" title="切换深浅主题" aria-label="切换深浅主题">🌙</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="app-main" id="app-main"></main>
+
+  <nav class="bottom-nav" aria-label="底部导航">
+    <button class="nav-btn" data-tab="dashboard" type="button">
+      <span aria-hidden="true">⌂</span>
+      <span>今日</span>
+    </button>
+    <button class="nav-btn" data-tab="rollcall" type="button">
+      <span aria-hidden="true">✓</span>
+      <span>点名</span>
+    </button>
+    <button class="nav-btn" data-tab="schedule" type="button">
+      <span aria-hidden="true">▦</span>
+      <span>课表</span>
+    </button>
+    <button class="nav-btn" data-tab="study" type="button">
+      <span aria-hidden="true">◷</span>
+      <span>学习</span>
+    </button>
+  </nav>
+
+  <dialog class="modal" id="share-import-dialog">
+    <div id="share-import-body"></div>
+  </dialog>
+
+  <dialog class="modal" id="course-editor-dialog">
+    <div id="course-editor-body"></div>
+  </dialog>
+
+  <dialog class="modal" id="roster-dialog">
+    <div id="roster-dialog-body"></div>
+  </dialog>
+
+  <div class="toast-container" id="toast-container" aria-live="polite"></div>
+
+  <script type="module" src="./src/app.js"></script>
+</body>
+</html>
