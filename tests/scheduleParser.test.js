@@ -7,7 +7,10 @@ import {
   getCurrentAndNextCourse,
   getPeriodSection,
   isCourseInWeek,
-  buildTimetableMatrix
+  buildTimetableMatrix,
+  getDefaultSemesterStartDate,
+  computeAcademicWeek,
+  getWeekDates
 } from '../src/core/scheduleParser.js';
 
 test('parseIcsSchedule 能够解析折行 VEVENT 并去重', () => {
@@ -150,4 +153,47 @@ test('buildTimetableMatrix 按时段分区、裁剪跨段课程并按周过滤',
   const week4 = buildTimetableMatrix(courses, { currentWeek: 4 });
   assert.equal(week4.sections[2].hasCourses, true);
   assert.equal(week4.sections[2].items[0].course.id, 'c_ev');
+});
+
+test('getDefaultSemesterStartDate / computeAcademicWeek / getWeekDates 自动算单双周', () => {
+  // 2026 年 9 月第一个周一是 2026-09-07
+  assert.equal(getDefaultSemesterStartDate(new Date(2026, 11, 26)), '2026-09-07');
+  // 2026-12-26 距 2026-09-07 为 110 天 -> floor(110/7)+1 = 第 16 周（双周）
+  const weekInfo = computeAcademicWeek('2026-09-07', new Date(2026, 11, 26));
+  assert.equal(weekInfo.clampedWeek, 16);
+  assert.equal(weekInfo.parity, 'even');
+  assert.equal(weekInfo.parityLabel, '双周');
+
+  const dates = getWeekDates('2026-09-07', 16, new Date(2026, 11, 26));
+  assert.equal(dates.length, 7);
+  assert.equal(dates[0].shortEn, 'MON.');
+  assert.equal(dates[0].mmdd, '12/21');
+  assert.equal(dates[5].shortEn, 'SAT.');
+  assert.equal(dates[5].mmdd, '12/26');
+  assert.equal(dates[5].isToday, true);
+});
+
+test('parseTextSchedule 支持单双周后缀、离散周与 JSON 直接粘贴', () => {
+  const textInput = [
+    '软件测试实验 周四 3-4节 实验楼B304 林老师 1-15(单)',
+    '算法竞赛实践 周二 9-10节 创新中心A201 2-16双周',
+    '离散数学 周三 1-2节 科教楼A208 1-8,10-16周'
+  ].join('\n');
+
+  const parsed = parseTextSchedule(textInput);
+  assert.equal(parsed.length, 3);
+  assert.equal(parsed[0].weeks, '1-15(单)');
+  assert.equal(parsed[0].location, '实验楼B304');
+  assert.equal(parsed[0].teacher, '林老师');
+  assert.equal(parsed[1].weeks, '2-16(双)');
+  assert.equal(parsed[1].location, '创新中心A201');
+  assert.equal(parsed[2].weeks, '1-8,10-16周');
+
+  const jsonInput = JSON.stringify([
+    { name: '高等数学 A (上)', dayOfWeek: 5, startPeriod: 1, endPeriod: 2, location: '敬亭学堂120', weeks: '1-16' }
+  ]);
+  const fromJson = parseTextSchedule(jsonInput);
+  assert.equal(fromJson.length, 1);
+  assert.equal(fromJson[0].name, '高等数学 A (上)');
+  assert.equal(fromJson[0].location, '敬亭学堂120');
 });

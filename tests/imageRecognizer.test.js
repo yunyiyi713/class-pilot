@@ -1,9 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  VISION_PRESETS,
+  buildCopyablePrompt,
   extractJsonFromModelText,
   normalizeVisionRosterResult,
-  normalizeVisionScheduleResult
+  normalizeVisionScheduleResult,
+  parsePastedAiOutput
 } from '../src/core/imageRecognizer.js';
 import { parseStudentRosterText } from '../src/core/attendanceEngine.js';
 
@@ -53,4 +56,20 @@ test('parseStudentRosterText 兼容序号、学号姓名、纯姓名并过滤表
   assert.equal(roster[1].name, '周悦');
   assert.equal(roster[2].no, '2026219003');
   assert.equal(roster[3].name, '王浩然');
+});
+
+test('VISION_PRESETS 包含免费视觉模型且 parsePastedAiOutput 支持 JSON 与文本回退', () => {
+  assert.equal(Boolean(VISION_PRESETS.zhipu?.keyUrl), true);
+  assert.equal(Boolean(VISION_PRESETS.siliconflow?.keyUrl), true);
+  assert.equal(buildCopyablePrompt('schedule').includes('1-15(单)'), true);
+
+  const jsonRes = parsePastedAiOutput('```json\n[{"name":"军事理论","dayOfWeek":1,"startPeriod":3,"endPeriod":4,"location":"敬亭学堂428","weeks":"1-15(单)"}]\n```', 'schedule');
+  assert.equal(jsonRes.source, 'json');
+  assert.equal(jsonRes.items.length, 1);
+  assert.equal(jsonRes.items[0].weeks, '1-15(单)');
+
+  const textRes = parsePastedAiOutput('通用英语 周三 7-8节 敬亭学堂230 2-16双周', 'schedule');
+  assert.equal(textRes.source, 'text');
+  assert.equal(textRes.items.length, 1);
+  assert.equal(textRes.items[0].weeks, '2-16(双)');
 });

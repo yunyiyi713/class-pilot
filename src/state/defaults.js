@@ -2,6 +2,7 @@
  * 预置软件工程示例数据，让首次打开即可完整体验点名、课表与学习闭环
  */
 import { addDays, formatDateKey } from '../core/studyEngine.js';
+import { getDefaultSemesterStartDate } from '../core/scheduleParser.js';
 
 export function buildDefaultState(nowDate = new Date()) {
   const today = formatDateKey(nowDate);
@@ -10,6 +11,8 @@ export function buildDefaultState(nowDate = new Date()) {
   return {
     theme: 'light',
     className: '软工26-1班',
+    semesterStartDate: getDefaultSemesterStartDate(nowDate),
+    isDemoSchedule: true,
     currentWeek: 0,
     courses: [
       {

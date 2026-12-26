@@ -132,19 +132,22 @@ export function openAiAssistantDialog({ state, actions, initialTab = 'notice' })
           : '<strong>当前：本地智能规则模式（免 Key · 免费离线可用）</strong> — 通知提日程、必带物品匹配、.ics 日历和物品导入均已就绪；如需识别复杂课表截图或长群通知，可在下方 2 步配置免费 API Key。'}
       </div>
 
-      <details class="config-panel" style="margin-bottom:12px;">
+        <details class="config-panel" style="margin-bottom:12px;">
         <summary style="cursor:pointer;font-weight:600;font-size:13px;">${aiReady ? '管理 API Key（已配置）' : '可选升级：2 步配置免费视觉/文本 API Key'}</summary>
         <div class="view-stack" style="gap:8px;margin-top:10px;">
           <div class="field">
-            <label for="ai-preset">第 1 步：选择服务商预设</label>
+            <label for="ai-preset">第 1 步：选择免费服务商预设</label>
             <select class="select" id="ai-preset">
               ${Object.entries(VISION_PRESETS).map(([key, info]) => `<option value="${key}" ${config.preset === key ? 'selected' : ''}>${escapeHtml(info.label)}</option>`).join('')}
             </select>
+            ${VISION_PRESETS[config.preset]?.keyUrl
+              ? `<a href="${escapeHtml(VISION_PRESETS[config.preset].keyUrl)}" target="_blank" rel="noopener noreferrer" class="muted" style="font-size:12px;color:var(--primary);text-decoration:none;margin-top:2px;">↗ 前往免费领取 API Key（仅存当前浏览器本地）</a>`
+              : ''}
           </div>
           <div class="field">
             <label for="ai-key">第 2 步：粘贴 API Key</label>
             <div class="row-actions" style="flex-wrap:nowrap;">
-              <input class="input" id="ai-key" type="password" placeholder="粘贴 API Key（智谱 GLM-4V-Flash 免费额度友好）" value="${escapeHtml(config.apiKey)}">
+              <input class="input" id="ai-key" type="password" placeholder="粘贴 API Key（智谱 GLM-4V-Flash / 硅基流动免费额度）" value="${escapeHtml(config.apiKey)}">
               <button class="btn btn-sm btn-primary" id="ai-save-cfg" type="button">保存</button>
               ${aiReady ? '<button class="btn btn-sm btn-danger" id="ai-clear-cfg" type="button">清除</button>' : ''}
             </div>

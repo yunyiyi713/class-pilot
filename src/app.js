@@ -25,6 +25,9 @@ const SUBPAGE_TITLES = {
   study: '学习与复习'
 };
 
+// 悬浮胶囊导航中的 4 个顶层视图，不额外渲染返回条
+const TOP_LEVEL_TABS = new Set(['dashboard', 'schedule', 'rollcall', 'study']);
+
 let activeTab = 'dashboard';
 let pendingRouteParams = {};
 
@@ -99,11 +102,11 @@ function updateNavActive() {
 }
 
 function prependSubpageBar() {
-  if (activeTab === 'dashboard') return;
+  if (TOP_LEVEL_TABS.has(activeTab)) return;
   const bar = document.createElement('div');
   bar.className = 'subpage-bar';
   bar.innerHTML = `
-    <button class="btn btn-sm" id="subpage-back-btn" type="button">← 返回工作台</button>
+    <button class="btn btn-sm" id="subpage-back-btn" type="button">← 返回工具</button>
     <span class="subpage-title">${escapeHtml(SUBPAGE_TITLES[activeTab] || '功能详情')}</span>
     <span style="width: 84px;" aria-hidden="true"></span>
   `;

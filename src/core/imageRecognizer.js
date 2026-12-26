@@ -1,7 +1,7 @@
 /**
- * 双引擎图片智能识别核心模块（课表 & 花名册）
- * 1. BYOK 视觉大模型（智谱 GLM-4V / 通义 Qwen-VL / OpenAI 兼容）
- * 2. 免 Key 本地离线 OCR（按需动态加载 tesseract.js，仅在用户主动触发时加载）
+ * 双免费视觉识别核心模块（课表 & 花名册）
+ * 1. 0 Key 免费 AI 识图（豆包 / Kimi / 通义千问等一键复制指令 + 粘贴结果秒解）
+ * 2. 免费视觉大模型 API 直连（智谱 GLM-4V-Flash / 硅基流动 Qwen2.5-VL / 通义 VL / OpenRouter / 自定义）
  */
 import { normalizeCourse, parseTextSchedule } from './scheduleParser.js';
 import { parseStudentRosterText } from './attendanceEngine.js';
@@ -10,19 +10,34 @@ export const VISION_STORAGE_KEY = 'class-pilot-vision-config';
 
 export const VISION_PRESETS = {
   zhipu: {
-    label: '智谱 GLM-4V-Flash（推荐 · 免费额度友好）',
+    label: '智谱 GLM-4V-Flash（永久免费推荐）',
     baseUrl: 'https://open.bigmodel.cn/api/paas/v4/chat/completions',
-    model: 'glm-4v-flash'
+    model: 'glm-4v-flash',
+    keyUrl: 'https://open.bigmodel.cn/usercenter/apikeys'
+  },
+  siliconflow: {
+    label: '硅基流动 Qwen2.5-VL-7B（免费视觉额度）',
+    baseUrl: 'https://api.siliconflow.cn/v1/chat/completions',
+    model: 'Qwen/Qwen2.5-VL-7B-Instruct',
+    keyUrl: 'https://cloud.siliconflow.cn/account/ak'
   },
   qwen: {
-    label: '通义千问 VL（阿里云百炼兼容模式）',
+    label: '通义千问 VL（阿里云百炼免费额度）',
     baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions',
-    model: 'qwen-vl-plus'
+    model: 'qwen-vl-plus',
+    keyUrl: 'https://bailian.console.aliyun.com/'
+  },
+  openrouter: {
+    label: 'OpenRouter 免费视觉模型（Gemma 3）',
+    baseUrl: 'https://openrouter.ai/api/v1/chat/completions',
+    model: 'google/gemma-3-27b-it:free',
+    keyUrl: 'https://openrouter.ai/keys'
   },
   openai: {
     label: 'OpenAI 兼容自定义接口',
     baseUrl: 'https://api.openai.com/v1/chat/completions',
-    model: 'gpt-4o-mini'
+    model: 'gpt-4o-mini',
+    keyUrl: ''
   }
 };
 
@@ -222,7 +237,11 @@ function buildVisionPrompt(mode) {
       '请仔细识别这张课程表图片中的所有课程，并严格只返回 JSON 数组（不要输出任何解释文字）。',
       '每门课程字段格式：',
       '{"name":"课程名","dayOfWeek":1,"startPeriod":1,"endPeriod":2,"startTime":"08:00","endTime":"09:40","location":"教室","teacher":"教师","weeks":"1-16"}',
-      '说明：dayOfWeek 用 1~7 表示周一至周日；若图片未标注具体时间可留空 startTime/endTime；同一门课跨多个时间段请拆分为多条记录。'
+      '重要说明：',
+      '1. dayOfWeek 用 1~7 表示周一至周日。',
+      '2. 务必准确保留单双周与分段周次，例如 "1-15(单)"、"2-16(双)"、"1-8,10-16"、"1-16"。',
+      '3. 若图片标注了上下课时间请填入 startTime/endTime（HH:mm），未标注可留空字符串。',
+      '4. 同一门课跨多个时间段请拆分为多条记录。'
     ].join('\n');
   }
 
@@ -231,6 +250,82 @@ function buildVisionPrompt(mode) {
     '每位学生字段格式：{"no":"学号（无则留空字符串）","name":"姓名"}',
     '忽略表头、标题、班级统计信息，仅保留真实学生条目。'
   ].join('\n');
+}
+
+/**
+ * 导出可复制给豆包 / Kimi / 通义千问等免费 AI 的识图指令
+ */
+export function buildCopyablePrompt(mode) {
+  return buildVisionPrompt(mode);
+}
+
+/**
+ * 解析用户从豆包 / Kimi / 通义千问粘贴回来的识别结果（优先 JSON，失败回退文本规则）
+ */
+export function parsePastedAiOutput(rawText, mode = 'schedule') {
+  const cleanText = String(rawText || '').trim();
+  if (!cleanText) {
+    return { items: [], source: 'empty' };
+  }
+
+  try {
+    const parsedJson = extractJsonFromModelText(cleanText);
+    const items = mode === 'schedule'
+      ? normalizeVisionScheduleResult(parsedJson)
+      : normalizeVisionRosterResult(parsedJson);
+    if (items.length > 0) {
+      return { items, source: 'json' };
+    }
+  } catch {
+    // 非 JSON 文本时自动回退到规则解析
+  }
+
+  const fallbackItems = mode === 'schedule'
+    ? parseTextSchedule(cleanText)
+    : parseStudentRosterText(cleanText);
+  return { items: fallbackItems, source: 'text' };
+}
+
+/**
+ * 测试视觉 API 连通性与 Key 有效性，返回中文诊断结果
+ */
+export async function testVisionApiConnection(apiConfig) {
+  const baseUrl = String(apiConfig?.baseUrl || '').trim();
+  const model = String(apiConfig?.model || '').trim();
+  const apiKey = String(apiConfig?.apiKey || '').trim();
+
+  if (!baseUrl || !model || !apiKey) {
+    return { ok: false, message: '请先填写 Base URL、Model 与 API Key' };
+  }
+
+  try {
+    const response = await fetch(baseUrl, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${apiKey}`
+      },
+      body: JSON.stringify({
+        model,
+        max_tokens: 16,
+        messages: [{ role: 'user', content: '回复OK' }]
+      })
+    });
+
+    if (response.ok) {
+      return { ok: true, message: `连接成功！模型 ${model} 可正常调用` };
+    }
+    if (response.status === 401 || response.status === 403) {
+      return { ok: false, message: `鉴权失败（HTTP ${response.status}）：请检查 API Key 是否正确或已过期` };
+    }
+    if (response.status === 404) {
+      return { ok: false, message: `接口或模型不存在（HTTP 404）：请检查 Base URL 与 Model 名称` };
+    }
+    const errText = await response.text().catch(() => '');
+    return { ok: false, message: `请求失败（HTTP ${response.status}）：${errText.slice(0, 100) || '请稍后重试'}` };
+  } catch (err) {
+    return { ok: false, message: `网络或跨域受阻：${err.message || '无法连接到该接口地址'}` };
+  }
 }
 
 /**
@@ -283,57 +378,6 @@ export async function recognizeImageWithVisionApi({ dataUrl, mode, apiConfig }) 
     : normalizeVisionRosterResult(parsedJson);
 
   return { items, rawText: replyText };
-}
-
-let tesseractLoaderPromise = null;
-
-function loadTesseractScript() {
-  if (typeof window !== 'undefined' && window.Tesseract) {
-    return Promise.resolve(window.Tesseract);
-  }
-  if (!tesseractLoaderPromise) {
-    tesseractLoaderPromise = new Promise((resolve, reject) => {
-      const script = document.createElement('script');
-      script.src = 'https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js';
-      script.async = true;
-      script.onload = () => {
-        if (window.Tesseract) resolve(window.Tesseract);
-        else reject(new Error('Tesseract.js 加载完成但未检测到全局对象'));
-      };
-      script.onerror = () => {
-        tesseractLoaderPromise = null;
-        reject(new Error('本地 OCR 引擎加载失败，请检查网络连接或改用视觉大模型'));
-      };
-      document.head.appendChild(script);
-    });
-  }
-  return tesseractLoaderPromise;
-}
-
-/**
- * 免 Key 本地浏览器 OCR 识别（按需加载 tesseract.js）
- */
-export async function recognizeImageWithLocalOcr({ dataUrl, mode, onProgress }) {
-  if (typeof onProgress === 'function') onProgress('正在加载本地 OCR 引擎...');
-  const Tesseract = await loadTesseractScript();
-
-  const ocrResult = await Tesseract.recognize(dataUrl, 'chi_sim+eng', {
-    logger: (msg) => {
-      if (typeof onProgress !== 'function') return;
-      if (msg?.status === 'recognizing text' && typeof msg.progress === 'number') {
-        onProgress(`正在识别文字 ${Math.round(msg.progress * 100)}%`);
-      } else if (msg?.status) {
-        onProgress(`准备中：${msg.status}`);
-      }
-    }
-  });
-
-  const rawText = String(ocrResult?.data?.text || '').trim();
-  const items = mode === 'schedule'
-    ? parseTextSchedule(rawText)
-    : parseStudentRosterText(rawText);
-
-  return { items, rawText };
 }
 
 /**

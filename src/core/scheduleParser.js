@@ -50,7 +50,7 @@ export const SCHEDULE_SECTIONS = [
   }
 ];
 
-// 学院风柔和课程配色池
+// 学院风柔和课程配色池（兼容旧引用）
 export const COURSE_COLORS = [
   '#2563eb',
   '#0891b2',
@@ -61,6 +61,122 @@ export const COURSE_COLORS = [
   '#4f46e5',
   '#0d9488'
 ];
+
+// 暖象牙风格柔和粉彩卡片色板（浅底高对比文字）
+export const PASTEL_PALETTE = [
+  { bg: '#e3f4f2', border: '#9fd7d1', accent: '#1e6e68', text: '#1d4d49' }, // 薄荷青
+  { bg: '#fdf4dc', border: '#ecd088', accent: '#9e7414', text: '#6e510e' }, // 奶油黄
+  { bg: '#e5f2fb', border: '#a3cfee', accent: '#1d5d8a', text: '#184768' }, // 天空蓝
+  { bg: '#edeafb', border: '#c2b9ec', accent: '#4d3ea0', text: '#3a2e78' }, // 淡薰衣草
+  { bg: '#fce9ef', border: '#eab5c6', accent: '#9e3657', text: '#73263e' }, // 樱花粉
+  { bg: '#e9f4e6', border: '#b3d7ab', accent: '#336b2a', text: '#26501f' }  // 鼠尾草绿
+];
+
+const SHORT_EN_WEEKDAYS = ['', 'MON.', 'TUE.', 'WED.', 'THU.', 'FRI.', 'SAT.', 'SUN.'];
+const ZH_WEEKDAYS = ['', '周一', '周二', '周三', '周四', '周五', '周六', '周日'];
+
+function formatLocalIsoDate(dateObj) {
+  const y = dateObj.getFullYear();
+  const m = String(dateObj.getMonth() + 1).padStart(2, '0');
+  const d = String(dateObj.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function parseLocalIsoDate(isoStr) {
+  const match = String(isoStr || '').trim().match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!match) return null;
+  const dateObj = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+  dateObj.setHours(0, 0, 0, 0);
+  return dateObj;
+}
+
+function findFirstMondayOfMonth(year, monthIndex) {
+  const d = new Date(year, monthIndex, 1);
+  d.setHours(0, 0, 0, 0);
+  const jsDay = d.getDay();
+  const offset = jsDay === 1 ? 0 : (jsDay === 0 ? 1 : 8 - jsDay);
+  d.setDate(1 + offset);
+  return d;
+}
+
+/**
+ * 根据当前日期推算默认「开学第一周周一」日期（YYYY-MM-DD）
+ * 8–12 月取当年 9 月第一个周一；1 月取上一年 9 月第一个周一；2–7 月取当年 3 月第一个周一
+ */
+export function getDefaultSemesterStartDate(nowDate = new Date()) {
+  const year = nowDate.getFullYear();
+  const month = nowDate.getMonth() + 1;
+  if (month >= 8) {
+    return formatLocalIsoDate(findFirstMondayOfMonth(year, 8));
+  }
+  if (month === 1) {
+    return formatLocalIsoDate(findFirstMondayOfMonth(year - 1, 8));
+  }
+  return formatLocalIsoDate(findFirstMondayOfMonth(year, 2));
+}
+
+/**
+ * 根据开学第一周周一日期与指定日期计算当前周次与单双周
+ */
+export function computeAcademicWeek(semesterStartDate, nowDate = new Date()) {
+  const start = parseLocalIsoDate(semesterStartDate) || parseLocalIsoDate(getDefaultSemesterStartDate(nowDate));
+  const today = new Date(nowDate.getFullYear(), nowDate.getMonth(), nowDate.getDate());
+  today.setHours(0, 0, 0, 0);
+
+  const diffDays = Math.floor((today.getTime() - start.getTime()) / 86400000);
+  const rawWeek = Math.floor(diffDays / 7) + 1;
+  const clampedWeek = Math.min(20, Math.max(1, rawWeek));
+  const isOdd = clampedWeek % 2 === 1;
+
+  return {
+    weekNumber: rawWeek,
+    clampedWeek,
+    parity: isOdd ? 'odd' : 'even',
+    parityLabel: isOdd ? '单周' : '双周',
+    isBeforeStart: rawWeek < 1,
+    isAfterTerm: rawWeek > 20
+  };
+}
+
+/**
+ * 计算指定周次的周一至周日日期数组
+ */
+export function getWeekDates(semesterStartDate, weekNumber, nowDate = new Date()) {
+  const start = parseLocalIsoDate(semesterStartDate) || parseLocalIsoDate(getDefaultSemesterStartDate(nowDate));
+  const safeWeek = Math.min(20, Math.max(1, Number(weekNumber) || 1));
+  const todayIso = formatLocalIsoDate(new Date(nowDate.getFullYear(), nowDate.getMonth(), nowDate.getDate()));
+  const result = [];
+
+  for (let day = 1; day <= 7; day += 1) {
+    const d = new Date(start.getTime());
+    d.setDate(start.getDate() + (safeWeek - 1) * 7 + (day - 1));
+    const iso = formatLocalIsoDate(d);
+    const mm = String(d.getMonth() + 1).padStart(2, '0');
+    const dd = String(d.getDate()).padStart(2, '0');
+    result.push({
+      day,
+      shortEn: SHORT_EN_WEEKDAYS[day],
+      label: ZH_WEEKDAYS[day],
+      mmdd: `${mm}/${dd}`,
+      iso,
+      isToday: iso === todayIso
+    });
+  }
+  return result;
+}
+
+/**
+ * 根据课程名稳定映射到柔和粉彩色板，避免同一门课跨天不同色
+ */
+export function getCoursePastelTheme(courseName) {
+  const text = String(courseName || '').trim();
+  if (!text) return PASTEL_PALETTE[0];
+  let hash = 0;
+  for (let i = 0; i < text.length; i += 1) {
+    hash = (hash * 31 + text.charCodeAt(i)) >>> 0;
+  }
+  return PASTEL_PALETTE[hash % PASTEL_PALETTE.length];
+}
 
 const WEEKDAY_CHAR_MAP = {
   一: 1,
@@ -415,14 +531,32 @@ export function parseCsvSchedule(csvText) {
 }
 
 /**
- * 智能解析从教务系统/聊天记录粘贴的多行文本课表
- * 示例：数据结构 周一 1-2节 科教楼A302 张老师 1-16周
+ * 智能解析从教务系统/聊天记录粘贴的多行文本课表（若为 JSON 数组/对象则自动解析）
+ * 示例：数据结构 周一 1-2节 科教楼A302 张老师 1-16周(单)
  */
 export function parseTextSchedule(rawText) {
-  const lines = String(rawText || '')
+  const trimmedAll = String(rawText || '').trim();
+  if (!trimmedAll) return [];
+
+  // 若直接粘贴 JSON 数组或对象（如豆包/Kimi/通义识别结果），自动按 JSON 解析
+  if (trimmedAll.startsWith('[') || trimmedAll.startsWith('{')) {
+    try {
+      return parseJsonSchedule(trimmedAll);
+    } catch {
+      // 不是合法 JSON 时继续按普通文本行解析
+    }
+  }
+
+  const lines = trimmedAll
     .split(/\r?\n/)
     .map((line) => line.trim())
     .filter(Boolean);
+
+  // 支持完整周次格式：1-16周 / 1-15(单) / 2-16双周 / 第1-8,10-16周 / 1,3,5周(单)
+  const weeksPatternStr = '(?:第\\s*)?\\d{1,2}(?:\\s*[-~～]\\s*\\d{1,2})?(?:\\s*[,，、]\\s*\\d{1,2}(?:\\s*[-~～]\\s*\\d{1,2})?)*\\s*(?:周\\s*(?:[（(]?\\s*[单双]\\s*周?\\s*[)）]?)?|[（(]\\s*[单双]\\s*周?\\s*[)）]|[单双]\\s*周)';
+  const weeksRegex = new RegExp(weeksPatternStr);
+  const weeksTokenRegex = new RegExp(`^${weeksPatternStr}$`);
+  const bareParityRangeRegex = /(\d{1,2}\s*[-~～]\s*\d{1,2})\s*[（(]?\s*([单双])\s*[)）]?/;
 
   const courses = [];
   for (const line of lines) {
@@ -437,7 +571,32 @@ export function parseTextSchedule(rawText) {
     const timeRangeMatch = workingText.match(/(\d{1,2}:\d{2})\s*[-~～]\s*(\d{1,2}:\d{2})/);
     const periodMatch = workingText.match(/第?\s*(\d{1,2})\s*[-~～]\s*(\d{1,2})\s*节/);
     const singlePeriodMatch = !periodMatch ? workingText.match(/第\s*(\d{1,2})\s*节/) : null;
-    const weeksMatch = workingText.match(/(\d{1,2}\s*[-~～]\s*\d{1,2}\s*周)/);
+
+    // 先剔除时间与节次再抓周次，防止把 "1-2节" 或 "08:00-09:40" 误认为周次
+    const textWithoutTimeAndPeriod = workingText
+      .replace(/(?:星期|周)[一二三四五六日天1-7]/g, ' ')
+      .replace(/\d{1,2}:\d{2}\s*[-~～]\s*\d{1,2}:\d{2}/g, ' ')
+      .replace(/第?\s*\d{1,2}(?:\s*[-~～]\s*\d{1,2})?\s*节/g, ' ');
+
+    const weeksMatch = textWithoutTimeAndPeriod.match(weeksRegex) || textWithoutTimeAndPeriod.match(bareParityRangeRegex);
+    let normalizedWeeks = '1-16';
+    let rawWeeksMatched = '';
+    if (weeksMatch) {
+      rawWeeksMatched = weeksMatch[0];
+      normalizedWeeks = rawWeeksMatched
+        .replace(/第/g, '')
+        .replace(/[（【]/g, '(')
+        .replace(/[）】]/g, ')')
+        .replace(/[~～—–]/g, '-')
+        .replace(/[，、]/g, ',')
+        .replace(/\s+/g, '');
+      // 把 "1-15单周" / "1-15单" 统一成 "1-15(单)" 规范显示
+      if (/单/.test(normalizedWeeks) && !/\(单\)/.test(normalizedWeeks)) {
+        normalizedWeeks = normalizedWeeks.replace(/单周?/g, '').replace(/周/g, '').replace(/[()]/g, '') + '(单)';
+      } else if (/双/.test(normalizedWeeks) && !/\(双\)/.test(normalizedWeeks)) {
+        normalizedWeeks = normalizedWeeks.replace(/双周?/g, '').replace(/周/g, '').replace(/[()]/g, '') + '(双)';
+      }
+    }
 
     if (!dayMatch && !timeRangeMatch && !periodMatch) continue;
 
@@ -460,19 +619,18 @@ export function parseTextSchedule(rawText) {
       endTime = timeRangeMatch[2].padStart(5, '0');
     }
 
-    // 剔除已识别的时间/星期/周次片段后提取课程名、地点、教师
+    // 剔除已识别的时间/星期/节次/周次片段后提取课程名、地点、教师
     const leftovers = tokens.length >= 2
       ? tokens.filter((item) => (
         !/(?:星期|周)[一二三四五六日天1-7]/.test(item)
         && !/\d{1,2}:\d{2}\s*[-~～]\s*\d{1,2}:\d{2}/.test(item)
         && !/第?\s*\d{1,2}(?:\s*[-~～]\s*\d{1,2})?\s*节/.test(item)
-        && !/^\d{1,2}\s*[-~～]\s*\d{1,2}\s*周$/.test(item)
+        && !weeksTokenRegex.test(item)
+        && !(rawWeeksMatched && item === rawWeeksMatched.trim())
       ))
-      : workingText
-        .replace(/(?:星期|周)[一二三四五六日天1-7]/g, ' ')
-        .replace(/\d{1,2}:\d{2}\s*[-~～]\s*\d{1,2}:\d{2}/g, ' ')
-        .replace(/第?\s*\d{1,2}(?:\s*[-~～]\s*\d{1,2})?\s*节/g, ' ')
-        .replace(/\d{1,2}\s*[-~～]\s*\d{1,2}\s*周/g, ' ')
+      : textWithoutTimeAndPeriod
+        .replace(rawWeeksMatched || /$^/, ' ')
+        .replace(/[（(]?\s*[单双]\s*周?\s*[)）]?/g, ' ')
         .split(/\s+/)
         .filter(Boolean);
 
@@ -501,7 +659,7 @@ export function parseTextSchedule(rawText) {
       endTime,
       location,
       teacher,
-      weeks: weeksMatch ? weeksMatch[1].replace(/\s+/g, '') : '1-16'
+      weeks: normalizedWeeks
     }, courses.length);
     if (course) courses.push(course);
   }

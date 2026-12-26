@@ -1,20 +1,22 @@
 /**
  * 统一图片智能识别弹窗（支持课表 & 点名花名册）
- * 双引擎：BYOK 视觉大模型（高精度推荐） + 免 Key 本地 Tesseract.js OCR 兜底
- * 支持点击上传、拖拽图片、Ctrl+V 粘贴截图，以及识别结果逐行校对编辑
+ * 双免费通道：
+ * 1. 0 Key 免费 AI 识图（豆包 / Kimi / 通义千问一键复制指令 + 粘贴结果秒解）
+ * 2. 免费视觉 API 直连（智谱 GLM-4V-Flash / 硅基流动 Qwen2.5-VL / 通义 VL / OpenRouter / 自定义）
  */
 import {
   VISION_PRESETS,
+  buildCopyablePrompt,
   clearVisionConfig,
   loadVisionConfig,
+  parsePastedAiOutput,
   preprocessImageFile,
-  recognizeImageWithLocalOcr,
   recognizeImageWithVisionApi,
-  saveVisionConfig
+  saveVisionConfig,
+  testVisionApiConnection
 } from '../core/imageRecognizer.js';
-import { COURSE_COLORS, getTimeRangeByPeriods, parseTextSchedule } from '../core/scheduleParser.js';
-import { parseStudentRosterText } from '../core/attendanceEngine.js';
-import { escapeHtml, showToast } from './toast.js';
+import { COURSE_COLORS, getTimeRangeByPeriods } from '../core/scheduleParser.js';
+import { copyText, escapeHtml, showToast } from './toast.js';
 
 export function openImageImportDialog({ mode, state, actions }) {
   const dialog = document.getElementById('image-import-dialog');
@@ -22,18 +24,21 @@ export function openImageImportDialog({ mode, state, actions }) {
   if (!dialog || !body) return;
 
   const isSchedule = mode === 'schedule';
-  let engine = 'vision'; // 'vision' | 'local'
+  const isDemoSchedule = Boolean(isSchedule && state.isDemoSchedule);
   let visionConfig = loadVisionConfig();
+  // 已配置 API Key 时默认直连，否则默认打开 0 Key 豆包/Kimi/通义一键识图
+  let engine = visionConfig.apiKey ? 'vision' : 'free-ai';
   let selectedFile = null;
   let previewDataUrl = '';
-  let enhanceContrast = true;
+  let pastedAiText = '';
   let recognizedItems = [];
-  let rawOcrText = '';
   let statusText = '';
   let isProcessing = false;
+  let isTesting = false;
+  let testResult = null;
 
   const handlePaste = (event) => {
-    if (!dialog.open) return;
+    if (!dialog.open || engine !== 'vision') return;
     const items = event.clipboardData?.items || [];
     for (const item of items) {
       if (item.type.startsWith('image/')) {
@@ -56,7 +61,7 @@ export function openImageImportDialog({ mode, state, actions }) {
     try {
       const processed = await preprocessImageFile(file, {
         maxEdge: 1600,
-        enhanceContrast: engine === 'local' && enhanceContrast
+        enhanceContrast: false
       });
       previewDataUrl = processed.dataUrl;
       statusText = `已加载图片（${processed.width}×${processed.height}）`;
@@ -76,6 +81,7 @@ export function openImageImportDialog({ mode, state, actions }) {
               <th>课程名</th>
               <th>星期</th>
               <th>起止节</th>
+              <th>周次(单/双)</th>
               <th>教室</th>
               <th>教师</th>
               <th></th>
@@ -95,6 +101,7 @@ export function openImageImportDialog({ mode, state, actions }) {
                   -
                   <input class="input input-xs" style="width:44px;" type="number" min="1" max="12" data-field="endPeriod" data-idx="${idx}" value="${Number(item.endPeriod) || 2}">
                 </td>
+                <td><input class="input input-xs" style="width:94px;" data-field="weeks" data-idx="${idx}" placeholder="1-16(单)" value="${escapeHtml(item.weeks || '1-16')}"></td>
                 <td><input class="input input-xs" data-field="location" data-idx="${idx}" value="${escapeHtml(item.location || '')}"></td>
                 <td><input class="input input-xs" data-field="teacher" data-idx="${idx}" value="${escapeHtml(item.teacher || '')}"></td>
                 <td><button class="btn btn-sm btn-danger" data-del-idx="${idx}" type="button">删</button></td>
@@ -132,63 +139,92 @@ export function openImageImportDialog({ mode, state, actions }) {
     `;
   }
 
-  function render() {
-    body.innerHTML = `
-      <div class="card-header" style="margin-bottom:8px;">
-        <div>
-          <h3 style="margin:0;">${isSchedule ? '图片智能识别课表' : '图片智能识别点名名单'}</h3>
-          <p class="card-sub">支持上传、拖拽或 <code>Ctrl+V</code> 直接粘贴截图</p>
-        </div>
-        <button class="icon-btn" id="img-close-btn" type="button" aria-label="关闭">✕</button>
-      </div>
-
-      <div class="engine-tabs" role="tablist">
-        <button class="day-tab ${engine === 'vision' ? 'active' : ''}" data-engine="vision" type="button">视觉大模型（推荐）</button>
-        <button class="day-tab ${engine === 'local' ? 'active' : ''}" data-engine="local" type="button">免 Key 本地 OCR</button>
-      </div>
-
-      ${engine === 'vision' ? `
-        <details class="config-panel" ${!visionConfig.apiKey ? 'open' : ''}>
-          <summary>${visionConfig.apiKey ? '视觉模型已配置（Key 仅存本地浏览器）' : '2 步配置免费视觉模型 API Key（仅存本机）'}</summary>
-          <div class="view-stack" style="gap:8px;margin-top:10px;">
-            <div class="field">
-              <label for="vis-preset">第 1 步：选择服务商预设</label>
-              <select class="select" id="vis-preset">
-                ${Object.entries(VISION_PRESETS).map(([key, info]) => `<option value="${key}" ${visionConfig.preset === key ? 'selected' : ''}>${escapeHtml(info.label)}</option>`).join('')}
-              </select>
+  function renderFreeAiPanel() {
+    const promptPreview = buildCopyablePrompt(mode);
+    return `
+      <div class="view-stack" style="gap:10px;">
+        <div class="config-panel free-ai-steps">
+          <div class="free-ai-step-row">
+            <span class="step-num">1</span>
+            <div style="flex:1;min-width:0;">
+              <strong>复制专用识图指令</strong>
+              <div class="muted" style="font-size:12px;">已内置单双周、时间与教室字段规范，无需注册 API Key</div>
             </div>
-            <div class="field">
-              <label for="vis-key">第 2 步：粘贴 API Key</label>
-              <div class="row-actions" style="flex-wrap:nowrap;">
-                <input class="input" id="vis-key" type="password" placeholder="粘贴你的 API Key（如智谱免费额度 Key）" value="${escapeHtml(visionConfig.apiKey)}">
-                <button class="btn btn-sm btn-primary" id="vis-save-cfg" type="button">保存</button>
-                <button class="btn btn-sm btn-danger" id="vis-clear-cfg" type="button">清除</button>
-              </div>
-            </div>
-            <details style="font-size:12px;">
-              <summary style="cursor:pointer;color:var(--text-muted);">高级设置（自定义 Base URL 与 Model）</summary>
-              <div class="grid-2" style="gap:8px;margin-top:8px;">
-                <div class="field">
-                  <label for="vis-url">Base URL</label>
-                  <input class="input" id="vis-url" value="${escapeHtml(visionConfig.baseUrl)}">
-                </div>
-                <div class="field">
-                  <label for="vis-model">Model</label>
-                  <input class="input" id="vis-model" value="${escapeHtml(visionConfig.model)}">
-                </div>
-              </div>
-            </details>
+            <button class="btn btn-sm btn-primary" id="free-copy-prompt" type="button">一键复制指令</button>
           </div>
-        </details>
-      ` : `
-        <div class="config-panel" style="font-size:13px;color:var(--text-muted);">
-          使用浏览器按需加载 <code>tesseract.js</code> 识别中英文（首次约需加载语言包）。建议开启“增强对比度”，适合清晰的名单截图或打印件。
-          <label style="display:flex;align-items:center;gap:6px;margin-top:6px;color:var(--text);cursor:pointer;">
-            <input type="checkbox" id="ocr-enhance-toggle" ${enhanceContrast ? 'checked' : ''}>
-            启用灰度与高对比度预处理
-          </label>
+          <div class="free-ai-step-row">
+            <span class="step-num">2</span>
+            <div style="flex:1;min-width:0;">
+              <strong>打开任意免费 AI 发送截图 + 指令</strong>
+              <div class="row-actions" style="gap:6px;margin-top:4px;">
+                <a class="chip-link" href="https://www.doubao.com/" target="_blank" rel="noopener noreferrer">豆包 ↗</a>
+                <a class="chip-link" href="https://kimi.moonshot.cn/" target="_blank" rel="noopener noreferrer">Kimi ↗</a>
+                <a class="chip-link" href="https://tongyi.aliyun.com/qianwen/" target="_blank" rel="noopener noreferrer">通义千问 ↗</a>
+              </div>
+            </div>
+          </div>
+          <div class="free-ai-step-row" style="align-items:flex-start;">
+            <span class="step-num">3</span>
+            <div style="flex:1;min-width:0;">
+              <strong>把 AI 回复粘贴到这里，一键解析</strong>
+              <textarea class="textarea" id="free-ai-paste" style="margin-top:6px;min-height:92px;" placeholder="直接粘贴 AI 返回的 JSON 数组，或普通课表文本（如：高等数学 周一 1-2节 敬亭学堂120 1-15周(单)）">${escapeHtml(pastedAiText)}</textarea>
+              <div class="row-actions" style="justify-content:space-between;margin-top:6px;">
+                <span class="muted" style="font-size:12px;">${escapeHtml(statusText || '支持 JSON 或纯文本自动识别')}</span>
+                <button class="btn btn-sm btn-primary" id="free-ai-parse-btn" type="button">一键解析</button>
+              </div>
+            </div>
+          </div>
+          <details style="margin-top:6px;font-size:12px;">
+            <summary style="cursor:pointer;color:var(--text-muted);">查看指令内容</summary>
+            <pre class="prompt-preview-box">${escapeHtml(promptPreview)}</pre>
+          </details>
         </div>
-      `}
+      </div>
+    `;
+  }
+
+  function renderVisionApiPanel() {
+    const activePreset = VISION_PRESETS[visionConfig.preset] || VISION_PRESETS.zhipu;
+    return `
+      <details class="config-panel" ${!visionConfig.apiKey ? 'open' : ''}>
+        <summary>${visionConfig.apiKey ? `视觉模型已配置：${escapeHtml(visionConfig.model)}（Key 仅存本地）` : '2 步配置免费视觉模型 API Key（仅存本机）'}</summary>
+        <div class="view-stack" style="gap:8px;margin-top:10px;">
+          <div class="field">
+            <label for="vis-preset">第 1 步：选择免费视觉模型</label>
+            <select class="select" id="vis-preset">
+              ${Object.entries(VISION_PRESETS).map(([key, info]) => `<option value="${key}" ${visionConfig.preset === key ? 'selected' : ''}>${escapeHtml(info.label)}</option>`).join('')}
+            </select>
+            ${activePreset.keyUrl
+              ? `<a href="${escapeHtml(activePreset.keyUrl)}" target="_blank" rel="noopener noreferrer" style="font-size:12px;color:var(--primary);text-decoration:none;margin-top:2px;">↗ 前往免费领取 API Key（不经过任何第三方服务器）</a>`
+              : ''}
+          </div>
+          <div class="field">
+            <label for="vis-key">第 2 步：粘贴 API Key</label>
+            <div class="row-actions" style="flex-wrap:wrap;">
+              <input class="input" id="vis-key" type="password" style="flex:1;min-width:180px;" placeholder="粘贴你的免费 API Key" value="${escapeHtml(visionConfig.apiKey)}">
+              <button class="btn btn-sm btn-primary" id="vis-save-cfg" type="button">保存</button>
+              <button class="btn btn-sm" id="vis-test-cfg" type="button" ${isTesting ? 'disabled' : ''}>${isTesting ? '测试中...' : '测试连通'}</button>
+              <button class="btn btn-sm btn-danger" id="vis-clear-cfg" type="button">清除</button>
+            </div>
+            ${testResult
+              ? `<div class="status-banner ${testResult.ok ? 'status-banner-ok' : 'status-banner-info'}" style="margin-top:6px;">${escapeHtml(testResult.message)}</div>`
+              : ''}
+          </div>
+          <details style="font-size:12px;">
+            <summary style="cursor:pointer;color:var(--text-muted);">高级设置（自定义 Base URL 与 Model）</summary>
+            <div class="grid-2" style="gap:8px;margin-top:8px;">
+              <div class="field">
+                <label for="vis-url">Base URL</label>
+                <input class="input" id="vis-url" value="${escapeHtml(visionConfig.baseUrl)}">
+              </div>
+              <div class="field">
+                <label for="vis-model">Model</label>
+                <input class="input" id="vis-model" value="${escapeHtml(visionConfig.model)}">
+              </div>
+            </div>
+          </details>
+        </div>
+      </details>
 
       <label class="dropzone" id="img-dropzone" for="img-file-input">
         <input id="img-file-input" type="file" accept="image/*" style="display:none;">
@@ -200,34 +236,46 @@ export function openImageImportDialog({ mode, state, actions }) {
       <div class="row-actions" style="justify-content:space-between;margin:10px 0;">
         <span class="muted" id="img-status-text">${escapeHtml(statusText || '请先选择一张图片')}</span>
         <button class="btn btn-primary" id="img-start-btn" type="button" ${!selectedFile || isProcessing ? 'disabled' : ''}>
-          ${isProcessing ? '识别中...' : '开始智能识别'}
+          ${isProcessing ? '识别中...' : '开始视觉识别'}
         </button>
       </div>
+    `;
+  }
+
+  function render() {
+    const replaceLabel = isSchedule ? '覆盖替换课表（清空预设）' : '替换现有花名册';
+    const mergeLabel = isSchedule ? '追加到现有课表' : '合并追加';
+
+    body.innerHTML = `
+      <div class="card-header" style="margin-bottom:8px;">
+        <div>
+          <h3 style="margin:0;">${isSchedule ? '免费智能识别课表' : '免费智能识别点名名单'}</h3>
+          <p class="card-sub">两种真免费通道任选，自动保留单双周与时间字段</p>
+        </div>
+        <button class="icon-btn" id="img-close-btn" type="button" aria-label="关闭">✕</button>
+      </div>
+
+      <div class="engine-tabs" role="tablist">
+        <button class="day-tab ${engine === 'free-ai' ? 'active' : ''}" data-engine="free-ai" type="button">0 Key · 豆包/Kimi/通义</button>
+        <button class="day-tab ${engine === 'vision' ? 'active' : ''}" data-engine="vision" type="button">免费视觉 API 直连</button>
+      </div>
+
+      ${engine === 'free-ai' ? renderFreeAiPanel() : renderVisionApiPanel()}
 
       ${recognizedItems.length > 0 ? `
         <div style="margin-top:10px;">
           <div class="row-actions" style="justify-content:space-between;margin-bottom:6px;">
-            <strong style="font-size:14px;">识别结果校对（共 ${recognizedItems.length} 条，可直接编辑）</strong>
+            <strong style="font-size:14px;">识别结果校对（共 ${recognizedItems.length} 条，可直接修改）</strong>
             <button class="btn btn-sm" id="img-add-row" type="button">+ 新增一行</button>
           </div>
           ${isSchedule ? renderScheduleTable() : renderRosterTable()}
         </div>
       ` : ''}
 
-      ${rawOcrText && engine === 'local' ? `
-        <details class="config-panel" style="margin-top:10px;">
-          <summary>查看 / 修改 OCR 原始文本后重新解析</summary>
-          <textarea class="textarea" id="ocr-raw-text" style="margin-top:8px;">${escapeHtml(rawOcrText)}</textarea>
-          <div class="row-actions" style="justify-content:flex-end;margin-top:6px;">
-            <button class="btn btn-sm" id="ocr-reparse-btn" type="button">按此文本重新解析</button>
-          </div>
-        </details>
-      ` : ''}
-
-      <div class="row-actions" style="justify-content:flex-end;margin-top:14px;">
+      <div class="row-actions" style="justify-content:flex-end;margin-top:14px;flex-wrap:wrap;">
         <button class="btn" id="img-cancel-btn" type="button">取消</button>
-        <button class="btn" id="img-merge-btn" type="button" ${recognizedItems.length === 0 ? 'disabled' : ''}>合并追加</button>
-        <button class="btn btn-primary" id="img-replace-btn" type="button" ${recognizedItems.length === 0 ? 'disabled' : ''}>替换现有${isSchedule ? '课表' : '花名册'}</button>
+        <button class="btn ${isDemoSchedule ? '' : 'btn-primary'}" id="img-merge-btn" type="button" ${recognizedItems.length === 0 ? 'disabled' : ''}>${mergeLabel}</button>
+        <button class="btn ${isDemoSchedule ? 'btn-primary' : ''}" id="img-replace-btn" type="button" ${recognizedItems.length === 0 ? 'disabled' : ''}>${replaceLabel}</button>
       </div>
     `;
 
@@ -247,17 +295,20 @@ export function openImageImportDialog({ mode, state, actions }) {
             name: String(item.name).trim(),
             dayOfWeek: Number(item.dayOfWeek) || 1,
             ...range,
+            startTime: String(item.startTime || range.startTime).trim() || range.startTime,
+            endTime: String(item.endTime || range.endTime).trim() || range.endTime,
             location: String(item.location || '').trim(),
             teacher: String(item.teacher || '').trim(),
-            weeks: String(item.weeks || '1-16').trim(),
+            weeks: String(item.weeks || '1-16').trim() || '1-16',
             color: item.color || COURSE_COLORS[idx % COURSE_COLORS.length]
           };
         });
 
       actions.updateState((draft) => {
         draft.courses = replaceAll ? normalized : [...draft.courses, ...normalized];
+        draft.isDemoSchedule = false;
       });
-      showToast(`已${replaceAll ? '替换' : '追加'} ${normalized.length} 门课程`, 'success');
+      showToast(`已${replaceAll ? '覆盖替换' : '追加'} ${normalized.length} 门课程`, 'success');
     } else {
       const normalized = recognizedItems
         .filter((item) => String(item.name || '').trim())
@@ -279,6 +330,19 @@ export function openImageImportDialog({ mode, state, actions }) {
     dialog.close();
   }
 
+  function readVisionInputs() {
+    const urlInput = body.querySelector('#vis-url');
+    const modelInput = body.querySelector('#vis-model');
+    const keyInput = body.querySelector('#vis-key');
+    const presetInput = body.querySelector('#vis-preset');
+    return {
+      preset: presetInput?.value || visionConfig.preset,
+      baseUrl: urlInput ? urlInput.value.trim() : visionConfig.baseUrl,
+      model: modelInput ? modelInput.value.trim() : visionConfig.model,
+      apiKey: keyInput ? keyInput.value.trim() : visionConfig.apiKey
+    };
+  }
+
   function bindEvents() {
     const closeAll = () => dialog.close();
     body.querySelector('#img-close-btn')?.addEventListener('click', closeAll);
@@ -287,8 +351,33 @@ export function openImageImportDialog({ mode, state, actions }) {
     body.querySelectorAll('[data-engine]').forEach((btn) => {
       btn.addEventListener('click', () => {
         engine = btn.dataset.engine;
+        statusText = '';
         render();
       });
+    });
+
+    body.querySelector('#free-copy-prompt')?.addEventListener('click', async () => {
+      await copyText(buildCopyablePrompt(mode), '识图指令已复制，发给豆包/Kimi/通义即可');
+    });
+
+    const freePasteEl = body.querySelector('#free-ai-paste');
+    freePasteEl?.addEventListener('input', () => {
+      pastedAiText = freePasteEl.value;
+    });
+
+    body.querySelector('#free-ai-parse-btn')?.addEventListener('click', () => {
+      const raw = body.querySelector('#free-ai-paste')?.value || '';
+      pastedAiText = raw;
+      const result = parsePastedAiOutput(raw, mode);
+      recognizedItems = result.items || [];
+      if (recognizedItems.length === 0) {
+        statusText = '未识别到有效条目，请确认粘贴的是 AI 返回的 JSON 或包含星期/节次的文本';
+        showToast('未识别到有效条目', 'warning');
+      } else {
+        statusText = `解析成功（${result.source === 'json' ? 'JSON 精准识别' : '文本规则识别'}）：共 ${recognizedItems.length} 条`;
+        showToast(`成功提取 ${recognizedItems.length} 条记录`, 'success');
+      }
+      render();
     });
 
     body.querySelector('#vis-preset')?.addEventListener('change', (e) => {
@@ -296,30 +385,35 @@ export function openImageImportDialog({ mode, state, actions }) {
       const preset = VISION_PRESETS[key];
       if (!preset) return;
       visionConfig = { ...visionConfig, preset: key, baseUrl: preset.baseUrl, model: preset.model };
+      testResult = null;
       render();
     });
 
     body.querySelector('#vis-save-cfg')?.addEventListener('click', () => {
-      visionConfig = {
-        preset: body.querySelector('#vis-preset').value,
-        baseUrl: body.querySelector('#vis-url').value.trim(),
-        model: body.querySelector('#vis-model').value.trim(),
-        apiKey: body.querySelector('#vis-key').value.trim()
-      };
+      visionConfig = readVisionInputs();
       saveVisionConfig(visionConfig);
       showToast('视觉模型配置已保存到本地', 'success');
+      render();
+    });
+
+    body.querySelector('#vis-test-cfg')?.addEventListener('click', async () => {
+      visionConfig = readVisionInputs();
+      saveVisionConfig(visionConfig);
+      isTesting = true;
+      testResult = null;
+      render();
+      testResult = await testVisionApiConnection(visionConfig);
+      isTesting = false;
+      showToast(testResult.ok ? '视觉接口连通成功' : '接口测试未通过，请看提示', testResult.ok ? 'success' : 'warning');
+      render();
     });
 
     body.querySelector('#vis-clear-cfg')?.addEventListener('click', () => {
       clearVisionConfig();
       visionConfig = loadVisionConfig();
+      testResult = null;
       showToast('已清除本地 API Key', 'info');
       render();
-    });
-
-    body.querySelector('#ocr-enhance-toggle')?.addEventListener('change', async (e) => {
-      enhanceContrast = e.target.checked;
-      if (selectedFile) await loadPreview(selectedFile);
     });
 
     body.querySelector('#img-file-input')?.addEventListener('change', (e) => {
@@ -344,6 +438,9 @@ export function openImageImportDialog({ mode, state, actions }) {
 
     body.querySelector('#img-start-btn')?.addEventListener('click', async () => {
       if (!selectedFile || isProcessing) return;
+      visionConfig = readVisionInputs();
+      saveVisionConfig(visionConfig);
+
       isProcessing = true;
       statusText = '正在预处理图片...';
       render();
@@ -351,47 +448,22 @@ export function openImageImportDialog({ mode, state, actions }) {
       try {
         const processed = await preprocessImageFile(selectedFile, {
           maxEdge: 1600,
-          enhanceContrast: engine === 'local' && enhanceContrast
+          enhanceContrast: false
         });
         previewDataUrl = processed.dataUrl;
+        statusText = `正在调用 ${visionConfig.model} 识别...`;
+        render();
 
-        let result;
-        if (engine === 'vision') {
-          const urlInput = body.querySelector('#vis-url');
-          const modelInput = body.querySelector('#vis-model');
-          const keyInput = body.querySelector('#vis-key');
-          if (urlInput && modelInput && keyInput) {
-            visionConfig = {
-              preset: body.querySelector('#vis-preset')?.value || visionConfig.preset,
-              baseUrl: urlInput.value.trim(),
-              model: modelInput.value.trim(),
-              apiKey: keyInput.value.trim()
-            };
-            saveVisionConfig(visionConfig);
-          }
-          statusText = '正在调用视觉大模型解析...';
-          render();
-          result = await recognizeImageWithVisionApi({
-            dataUrl: previewDataUrl,
-            mode,
-            apiConfig: visionConfig
-          });
-        } else {
-          result = await recognizeImageWithLocalOcr({
-            dataUrl: previewDataUrl,
-            mode,
-            onProgress: (msg) => {
-              const el = body.querySelector('#img-status-text');
-              if (el) el.textContent = msg;
-            }
-          });
-        }
+        const result = await recognizeImageWithVisionApi({
+          dataUrl: previewDataUrl,
+          mode,
+          apiConfig: visionConfig
+        });
 
         recognizedItems = result.items || [];
-        rawOcrText = result.rawText || '';
         statusText = recognizedItems.length > 0
           ? `识别完成，共提取 ${recognizedItems.length} 条记录，请校对后导入`
-          : '未提取到结构化条目，可尝试切换引擎或修改原始文本';
+          : '未提取到结构化条目，建议换用「0 Key · 豆包/Kimi/通义」通道';
         showToast(recognizedItems.length > 0 ? `成功识别 ${recognizedItems.length} 条` : '未识别到有效条目', recognizedItems.length > 0 ? 'success' : 'warning');
       } catch (err) {
         statusText = `识别失败：${err.message}`;
@@ -422,18 +494,10 @@ export function openImageImportDialog({ mode, state, actions }) {
 
     body.querySelector('#img-add-row')?.addEventListener('click', () => {
       if (isSchedule) {
-        recognizedItems.push({ name: '', dayOfWeek: 1, startPeriod: 1, endPeriod: 2, location: '', teacher: '' });
+        recognizedItems.push({ name: '', dayOfWeek: 1, startPeriod: 1, endPeriod: 2, weeks: '1-16', location: '', teacher: '' });
       } else {
         recognizedItems.push({ no: String(recognizedItems.length + 1).padStart(3, '0'), name: '' });
       }
-      render();
-    });
-
-    body.querySelector('#ocr-reparse-btn')?.addEventListener('click', () => {
-      const edited = body.querySelector('#ocr-raw-text')?.value || '';
-      rawOcrText = edited;
-      recognizedItems = isSchedule ? parseTextSchedule(edited) : parseStudentRosterText(edited);
-      statusText = `重新解析出 ${recognizedItems.length} 条记录`;
       render();
     });
 
