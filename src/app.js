@@ -238,20 +238,35 @@ function applyWallpaper(wallpaper) {
   root.style.setProperty('--wp-blur', `${Math.round(Number(wp.blurPx ?? 14))}px`);
 }
 
-function updateNavActive() {
-  document.querySelectorAll('.nav-btn').forEach((btn) => {
-    btn.classList.toggle('active', btn.dataset.tab === activeTab);
+function updateNavActive(state) {
+  const navEl = document.querySelector('.bottom-nav.floating-pill-nav');
+  const highlightTab = (activeTab === 'events' || activeTab === 'packing') ? 'dashboard' : activeTab;
+  let activeIdx = 2;
+
+  document.querySelectorAll('.nav-btn').forEach((btn, idx) => {
+    const isActive = btn.dataset.tab === highlightTab;
+    btn.classList.toggle('active', isActive);
+    if (isActive) activeIdx = idx;
   });
+
+  if (navEl) {
+    navEl.style.setProperty('--nav-idx', String(activeIdx));
+    navEl.setAttribute('data-nav-style', state?.navStyle || 'liquid');
+  }
 }
 
 function prependSubpageBar() {
   if (TOP_LEVEL_TABS.has(activeTab)) return;
   const bar = document.createElement('div');
-  bar.className = 'subpage-bar';
+  bar.className = 'subpage-bar subpage-bar-minimal';
   bar.innerHTML = `
-    <button class="btn btn-sm" id="subpage-back-btn" type="button">← 返回工具</button>
-    <span class="subpage-title">${escapeHtml(SUBPAGE_TITLES[activeTab] || '功能详情')}</span>
-    <span style="width: 84px;" aria-hidden="true"></span>
+    <button class="subpage-back-link" id="subpage-back-btn" type="button">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <polyline points="15 18 9 12 15 6"></polyline>
+      </svg>
+      <span>返回工具</span>
+    </button>
+    <span class="subpage-title-sr">${escapeHtml(SUBPAGE_TITLES[activeTab] || '功能详情')}</span>
   `;
   bar.querySelector('#subpage-back-btn')?.addEventListener('click', () => {
     actions.navigate('dashboard');
@@ -263,7 +278,7 @@ function renderCurrentView() {
   const state = getState();
   applyTheme(state.theme);
   applyWallpaper(state.wallpaper);
-  updateNavActive();
+  updateNavActive(state);
 
   if (brandSubtitle) {
     brandSubtitle.textContent = `${state.className || '软工26-1班'} · Local-First`;

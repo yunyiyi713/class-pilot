@@ -10,6 +10,7 @@ export function buildDefaultState(nowDate = new Date()) {
 
   return {
     theme: 'light',
+    navStyle: 'liquid',
     className: '软工26-1班',
     semesterStartDate: getDefaultSemesterStartDate(nowDate),
     isDemoSchedule: true,

@@ -47,13 +47,25 @@ export function renderStudyView(container, state, actions, routeParams = {}) {
   const gpaSummary = calculateWeightedGpa(gradeItems, gpaScale);
 
   container.innerHTML = `
-    <div class="view-stack">
+    <div class="view-stack study-page">
+      <header class="page-hero-head">
+        <div>
+          <h1 class="toolkit-title">学习与专注</h1>
+          <div class="toolkit-underline" aria-hidden="true"></div>
+          <div class="toolkit-eyebrow">STUDY HUB</div>
+        </div>
+      </header>
       <div class="grid-2">
-        <section class="card">
+        <section class="card study-pomo-card">
           <div class="card-header">
-            <div>
-              <h2 class="card-title">课程绑定番茄钟</h2>
-              <p class="card-sub">当前课程累计专注 <strong>${courseFocusMin} 分钟</strong></p>
+            <div class="card-title-with-icon">
+              <span class="toolkit-icon-box toolkit-theme-amber card-icon-box" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2"/><path d="M9 2h6M12 2v3"/></svg>
+              </span>
+              <div style="min-width:0;">
+                <h2 class="card-title">课程绑定番茄钟</h2>
+                <p class="card-sub">当前课程累计专注 <strong>${courseFocusMin} 分钟</strong></p>
+              </div>
             </div>
             <div class="row-actions">
               <button class="btn btn-sm ${pomoMinutes === 25 ? 'btn-primary' : ''}" data-pomo-min="25" type="button">25m</button>
@@ -77,11 +89,16 @@ export function renderStudyView(container, state, actions, routeParams = {}) {
           </div>
         </section>
 
-        <section class="card">
+        <section class="card study-flash-card">
           <div class="card-header">
-            <div>
-              <h2 class="card-title">闪卡主动回忆 · 艾宾浩斯</h2>
-              <p class="card-sub">今日到期 <strong>${dueReviews.length}</strong> · 即将 ${upcomingReviews.length} · 已掌握 ${masteredCount}</p>
+            <div class="card-title-with-icon">
+              <span class="toolkit-icon-box toolkit-theme-lavender card-icon-box" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="14" height="14" rx="2.5"/><path d="M7 5V4a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-1"/><path d="M7 11h6M7 15h4"/></svg>
+              </span>
+              <div style="min-width:0;">
+                <h2 class="card-title">闪卡主动回忆 · 艾宾浩斯</h2>
+                <p class="card-sub">今日到期 <strong>${dueReviews.length}</strong> · 即将 ${upcomingReviews.length} · 已掌握 ${masteredCount}</p>
+              </div>
             </div>
           </div>
 
@@ -123,11 +140,16 @@ export function renderStudyView(container, state, actions, routeParams = {}) {
         </section>
       </div>
 
-      <section class="card">
+      <section class="card study-gpa-card">
         <div class="card-header">
-          <div>
-            <h2 class="card-title">GPA 绩点与期末保分反推</h2>
-            <p class="card-sub">录入平时分与占比，自动计算“期末至少考多少分”</p>
+          <div class="card-title-with-icon">
+            <span class="toolkit-icon-box toolkit-theme-mint card-icon-box" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="m7 15 4-4 4 4 5-6"/></svg>
+            </span>
+            <div style="min-width:0;">
+              <h2 class="card-title">GPA 绩点与期末保分反推</h2>
+              <p class="card-sub">录入平时分与占比，自动计算“期末至少考多少分”</p>
+            </div>
           </div>
           <div class="row-actions">
             <select class="select" id="gpa-scale-select" style="width:auto;">
@@ -153,13 +175,13 @@ export function renderStudyView(container, state, actions, routeParams = {}) {
           </div>
         </div>
 
-        <form id="gpa-add-form" class="row-actions" style="margin-bottom:12px;">
-          <input class="input" id="gpa-name" style="flex:1.4;min-width:130px;" placeholder="课程名" required>
-          <input class="input" id="gpa-credit" type="number" step="0.5" min="0.5" max="12" style="width:82px;" placeholder="学分" value="3">
-          <input class="input" id="gpa-reg" type="number" min="0" max="100" style="width:86px;" placeholder="平时分" value="88">
-          <input class="input" id="gpa-weight" type="number" min="0" max="95" style="width:92px;" placeholder="平时占比%" value="40">
-          <input class="input" id="gpa-target" type="number" min="0" max="100" style="width:86px;" placeholder="目标分" value="85">
-          <button class="btn btn-primary" type="submit">添加</button>
+        <form id="gpa-add-form" class="gpa-add-grid">
+          <input class="input gpa-add-name" id="gpa-name" placeholder="课程名" required>
+          <input class="input" id="gpa-credit" type="number" step="0.5" min="0.5" max="12" placeholder="学分" value="3">
+          <input class="input" id="gpa-reg" type="number" min="0" max="100" placeholder="平时分" value="88">
+          <input class="input" id="gpa-weight" type="number" min="0" max="95" placeholder="占比%" value="40">
+          <input class="input" id="gpa-target" type="number" min="0" max="100" placeholder="目标分" value="85">
+          <button class="btn btn-sm btn-primary" type="submit">添加</button>
         </form>
 
         ${gradeItems.length === 0
@@ -201,24 +223,27 @@ export function renderStudyView(container, state, actions, routeParams = {}) {
             </div>`}
       </section>
 
-      <section class="card">
+      <section class="card study-ddl-card">
         <div class="card-header">
-          <div>
-            <h2 class="card-title">课程 DDL 作业清单</h2>
-            <p class="card-sub">一键生成班级群作业提醒文案</p>
+          <div class="card-title-with-icon">
+            <span class="toolkit-icon-box toolkit-theme-rose card-icon-box" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2"/><path d="M5 3 2.5 5.5M19 3l2.5 2.5"/></svg>
+            </span>
+            <div style="min-width:0;">
+              <h2 class="card-title">课程 DDL 作业清单</h2>
+              <p class="card-sub">一键生成班级群作业提醒文案</p>
+            </div>
           </div>
           <button class="btn btn-sm" id="study-copy-ddl-notice" type="button">复制群通知</button>
         </div>
 
-        <form id="study-add-ddl-form" class="grid-2" style="gap: 10px; margin-bottom: 14px;">
-          <input class="input" id="ddl-title" placeholder="作业标题，例如：操作系统进程调度实验" required>
-          <div class="row-actions">
-            <select class="select" id="ddl-course" style="flex:1;min-width:120px;">
-              ${state.courses.map((c) => `<option value="${escapeHtml(c.id)}">${escapeHtml(c.name)}</option>`).join('')}
-            </select>
-            <input class="input" id="ddl-date" type="date" style="width:150px;" value="${formatDateKey()}" required>
-            <button class="btn btn-primary" type="submit">添加</button>
-          </div>
+        <form id="study-add-ddl-form" class="ddl-add-grid">
+          <input class="input ddl-add-title" id="ddl-title" placeholder="作业标题，例如：操作系统进程调度实验" required>
+          <select class="select" id="ddl-course">
+            ${state.courses.map((c) => `<option value="${escapeHtml(c.id)}">${escapeHtml(c.name)}</option>`).join('')}
+          </select>
+          <input class="input" id="ddl-date" type="date" value="${formatDateKey()}" required>
+          <button class="btn btn-sm btn-primary ddl-add-submit" type="submit">添加</button>
         </form>
 
         ${sortedDeadlines.length === 0

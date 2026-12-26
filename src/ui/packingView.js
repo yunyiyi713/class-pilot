@@ -55,12 +55,23 @@ export function renderPackingView(container, state, actions) {
       : `当前来源：Open-Meteo 实时预报 · ${weatherAdvice.city}`;
 
   container.innerHTML = `
-    <div class="view-stack">
+    <div class="view-stack packing-page">
+      <header class="page-hero-head">
+        <div>
+          <h1 class="toolkit-title">出门与天气</h1>
+          <div class="toolkit-underline" aria-hidden="true"></div>
+          <div class="toolkit-eyebrow">PACKING & WEATHER</div>
+        </div>
+        <div class="page-hero-actions">
+          <button class="btn btn-sm btn-primary" id="wx-refresh-btn" type="button" ${weatherLoading ? 'disabled' : ''}>${weatherLoading ? '获取中…' : '刷新天气'}</button>
+        </div>
+      </header>
+
       <section class="card weather-card">
         <div class="weather-main">
           <div class="weather-info">
             <span class="weather-icon" aria-hidden="true">${weatherAdvice ? weatherAdvice.icon : '🌤️'}</span>
-            <div>
+            <div style="min-width:0;">
               <div class="weather-temp">
                 ${weatherAdvice
                   ? `${escapeHtml(weatherAdvice.city)} ${weatherAdvice.tempNow}℃ · ${escapeHtml(weatherAdvice.summary)}`
@@ -68,8 +79,8 @@ export function renderPackingView(container, state, actions) {
               </div>
               <div class="item-meta">
                 ${weatherAdvice
-                  ? `${weatherAdvice.tempMin}℃ ~ ${weatherAdvice.tempMax}℃ · 降水概率 ${weatherAdvice.rainProb}% · ${escapeHtml(weatherAdvice.adviceList.join('；'))}`
-                  : '联网可查实时天气，离线也能点下方按钮手动模拟晴/雨/降温'}
+                  ? `${weatherAdvice.tempMin}℃ ~ ${weatherAdvice.tempMax}℃ · 降水 ${weatherAdvice.rainProb}% · ${escapeHtml(weatherAdvice.adviceList.join('；'))}`
+                  : '联网可查实时天气，离线可切换晴/雨/降温'}
               </div>
             </div>
           </div>
@@ -79,12 +90,10 @@ export function renderPackingView(container, state, actions) {
           </div>
         </div>
 
-        <div class="row-actions" style="justify-content:space-between;align-items:center;">
+        <div class="weather-actions-stack">
           <div class="row-actions" style="gap:6px;">
-            <button class="btn btn-sm btn-primary" id="wx-refresh-btn" type="button" ${weatherLoading ? 'disabled' : ''}>${weatherLoading ? '获取中...' : '刷新天气'}</button>
             <button class="btn btn-sm" id="wx-city-toggle" type="button">切换城市</button>
             <button class="btn btn-sm" id="wx-locate-btn" type="button">定位</button>
-            <span class="muted" style="font-size:12px;">离线切换：</span>
             <button class="btn btn-sm ${weatherState.manualMode === 'sunny' ? 'btn-primary' : ''}" data-wx-manual="sunny" type="button">晴</button>
             <button class="btn btn-sm ${weatherState.manualMode === 'rain' ? 'btn-primary' : ''}" data-wx-manual="rain" type="button">有雨</button>
             <button class="btn btn-sm ${weatherState.manualMode === 'cold' ? 'btn-primary' : ''}" data-wx-manual="cold" type="button">降温</button>
@@ -101,13 +110,18 @@ export function renderPackingView(container, state, actions) {
         ` : ''}
       </section>
 
-      <section class="card">
+      <section class="card packing-list-card">
         <div class="card-header">
-          <div>
-            <h2 class="card-title">今日出门物品清单</h2>
-            <p class="card-sub">已备齐 ${checkedCount}/${packingChecklist.length} 项 · 随天气与今明日程主动提醒</p>
+          <div class="card-title-with-icon">
+            <span class="toolkit-icon-box toolkit-theme-mint card-icon-box" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1"/><path d="m9 14 2 2 4-4"/></svg>
+            </span>
+            <div style="min-width:0;">
+              <h2 class="card-title">今日出门物品清单</h2>
+              <p class="card-sub">已备齐 ${checkedCount}/${packingChecklist.length} 项 · 随天气与日程提醒</p>
+            </div>
           </div>
-          <button class="btn btn-sm btn-primary" id="pack-import-btn" type="button">+ 导入 / 套用模板</button>
+          <button class="btn btn-sm btn-primary" id="pack-import-btn" type="button">+ 导入模板</button>
         </div>
 
         ${packingChecklist.length === 0

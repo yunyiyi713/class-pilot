@@ -4,6 +4,29 @@
  */
 import { escapeHtml, showToast } from './toast.js';
 
+export const NAV_STYLE_PRESETS = {
+  liquid: {
+    label: '液态滑块',
+    desc: '弹簧胶囊滑动 + 图标微弹'
+  },
+  notch: {
+    label: '悬浮光球',
+    desc: '选中图标上浮金球 + 光点'
+  },
+  glow: {
+    label: '极光底线',
+    desc: '底部流光条 + 柔和光晕'
+  },
+  expand: {
+    label: '灵动展开',
+    desc: '选中项展开胶囊与文字'
+  },
+  minimal: {
+    label: '极简轻点',
+    desc: '通透毛玻璃 + 细圆点'
+  }
+};
+
 export const WALLPAPER_PRESETS = {
   mist: {
     label: '晴空薄雾',
@@ -146,6 +169,21 @@ export function openAppearanceDialog({ state, actions }) {
         </div>
       </div>
 
+      <div class="field" style="margin-bottom:12px;">
+        <label>底部导航动效（Navis 风格）</label>
+        <div class="nav-style-grid">
+          ${Object.entries(NAV_STYLE_PRESETS).map(([id, preset]) => {
+            const currentNavStyle = state.navStyle || 'liquid';
+            return `
+              <button class="nav-style-card ${currentNavStyle === id ? 'active' : ''}" data-nav-style-pick="${escapeHtml(id)}" type="button">
+                <strong>${escapeHtml(preset.label)}</strong>
+                <span>${escapeHtml(preset.desc)}</span>
+              </button>
+            `;
+          }).join('')}
+        </div>
+      </div>
+
       <div class="view-stack" style="gap:10px;">
         <div class="field">
           <label for="wp-overlay-range">遮罩暗度：<strong>${Math.round(Number(wp.overlayOpacity ?? 0.28) * 100)}%</strong>（调高更易读）</label>
@@ -174,6 +212,19 @@ export function openAppearanceDialog({ state, actions }) {
 
   function bindEvents() {
     body.querySelector('#wp-close-btn')?.addEventListener('click', () => dialog.close());
+
+    body.querySelectorAll('[data-nav-style-pick]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const nextStyle = btn.dataset.navStylePick;
+        actions.updateState((draft) => {
+          draft.navStyle = nextStyle;
+        });
+        state = { ...state, navStyle: nextStyle };
+        const label = NAV_STYLE_PRESETS[nextStyle]?.label || nextStyle;
+        showToast(`已切换底部导航风格：${label}`, 'success');
+        render();
+      });
+    });
 
     body.querySelectorAll('[data-wp-preset]').forEach((btn) => {
       btn.addEventListener('click', () => {
