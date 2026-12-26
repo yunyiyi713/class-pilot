@@ -559,26 +559,80 @@ export function parseTextSchedule(rawText) {
   const bareParityRangeRegex = /(\d{1,2}\s*[-~～]\s*\d{1,2})\s*[（(]?\s*([单双])\s*[)）]?/;
 
   const courses = [];
-  for (const line of lines) {
-    // 跳过表头行
+  let currentDayOfWeek = null;
+  let inSummarySection = false;
+
+  for (const rawLine of lines) {
+    const line = rawLine.trim();
+    if (!line) continue;
+
+    // 命中末尾总结/备注段落后直接跳过后续行，避免误抓说明文字
+    if (/^(?:总结|小结|备注|说明|提示)[：:]?/.test(line)) {
+      inSummarySection = true;
+      continue;
+    }
+    if (inSummarySection) continue;
+
+    // 跳过表头行、总览寒暄行和空课提示行
     if (/^课程/.test(line) && /星期|节次|时间/.test(line)) continue;
+    if (/(?:这是|以下|如下).*课程表|具体安排如下/.test(line)) continue;
+    if (/无课程安排|全天休息|暂无课程|今日无课/.test(line)) continue;
+
+    // 识别按星期分组的标题行（例如：周一（12/21）、## 星期二、周日：）
+    const headingCandidate = line.replace(/^[\s#*·•●▪▫\-–—+]+/, '').trim();
+    const hasTimeOrPeriod = /\d{1,2}:\d{2}\s*[-~～—–]\s*\d{1,2}:\d{2}/.test(headingCandidate)
+      || /第?\s*\d{1,2}(?:\s*[-~～]\s*\d{1,2})?\s*节/.test(headingCandidate);
+    if (!hasTimeOrPeriod) {
+      const groupDayMatch = headingCandidate.match(/^(?:星期|周)([一二三四五六日天1-7])(?:\s*[（(][^）)]*[）)])?\s*[：:]?$/);
+      if (groupDayMatch) {
+        currentDayOfWeek = parseDayOfWeek(groupDayMatch[0]);
+        continue;
+      }
+    }
+
+    // 剥离行首项目符号与编号
+    const cleanedLine = line
+      .replace(/^[\s·•●▪▫\-–—*+]+/, '')
+      .replace(/^\d+[\.、\)）]\s*/, '')
+      .trim();
+    if (!cleanedLine) continue;
 
     // 优先尝试结构化分隔（Tab / 竖线 / 多空格）
-    const tokens = line.split(/\t|\||｜|\s{2,}/).map((item) => item.trim()).filter(Boolean);
+    const tokens = cleanedLine.split(/\t|\||｜|\s{2,}/).map((item) => item.trim()).filter(Boolean);
     const workingText = tokens.join(' ');
 
     const dayMatch = workingText.match(/(?:星期|周)[一二三四五六日天1-7]/);
-    const timeRangeMatch = workingText.match(/(\d{1,2}:\d{2})\s*[-~～]\s*(\d{1,2}:\d{2})/);
-    const periodMatch = workingText.match(/第?\s*(\d{1,2})\s*[-~～]\s*(\d{1,2})\s*节/);
+    const timeRangeMatch = workingText.match(/(\d{1,2}:\d{2})\s*[-~～—–]\s*(\d{1,2}:\d{2})/);
+    const periodMatch = workingText.match(/第?\s*(\d{1,2})\s*[-~～—–]\s*(\d{1,2})\s*节/);
     const singlePeriodMatch = !periodMatch ? workingText.match(/第\s*(\d{1,2})\s*节/) : null;
 
-    // 先剔除时间与节次再抓周次，防止把 "1-2节" 或 "08:00-09:40" 误认为周次
-    const textWithoutTimeAndPeriod = workingText
-      .replace(/(?:星期|周)[一二三四五六日天1-7]/g, ' ')
-      .replace(/\d{1,2}:\d{2}\s*[-~～]\s*\d{1,2}:\d{2}/g, ' ')
-      .replace(/第?\s*\d{1,2}(?:\s*[-~～]\s*\d{1,2})?\s*节/g, ' ');
+    // 有效课程行必须至少包含时间段或节次
+    if (!timeRangeMatch && !periodMatch && !singlePeriodMatch) continue;
 
-    const weeksMatch = textWithoutTimeAndPeriod.match(weeksRegex) || textWithoutTimeAndPeriod.match(bareParityRangeRegex);
+    // 提取显式中文标签（如「地点：敬亭学堂428」「老师：张明远」「周次：1-16周」）
+    let explicitLocation = '';
+    let explicitTeacher = '';
+    let explicitWeeks = '';
+    const locLabelMatch = workingText.match(/(?:地点|教室|上课地点|位置)\s*[：:]\s*([^，,；;|｜\t]+)/);
+    if (locLabelMatch) explicitLocation = locLabelMatch[1].trim();
+    const teacherLabelMatch = workingText.match(/(?:教师|老师|任课教师|授课教师)\s*[：:]\s*([^，,；;|｜\t]+)/);
+    if (teacherLabelMatch) explicitTeacher = teacherLabelMatch[1].trim();
+    const weeksLabelMatch = workingText.match(/(?:周次|上课周次)\s*[：:]\s*([^，,；;|｜\t]+)/);
+    if (weeksLabelMatch) explicitWeeks = weeksLabelMatch[1].trim();
+
+    // 先剔除显式标签、星期、时间与节次再抓周次，防止把 "1-2节" 或 "08:00-09:40" 误认为周次
+    const textWithoutLabels = workingText
+      .replace(/(?:地点|教室|上课地点|位置)\s*[：:]\s*[^，,；;|｜\t]+/g, ' ')
+      .replace(/(?:教师|老师|任课教师|授课教师)\s*[：:]\s*[^，,；;|｜\t]+/g, ' ')
+      .replace(/(?:周次|上课周次)\s*[：:]\s*[^，,；;|｜\t]+/g, ' ');
+
+    const textWithoutTimeAndPeriod = textWithoutLabels
+      .replace(/(?:星期|周)[一二三四五六日天1-7]/g, ' ')
+      .replace(/\d{1,2}:\d{2}\s*[-~～—–]\s*\d{1,2}:\d{2}/g, ' ')
+      .replace(/第?\s*\d{1,2}(?:\s*[-~～—–]\s*\d{1,2})?\s*节/g, ' ');
+
+    const weeksSourceText = explicitWeeks || textWithoutTimeAndPeriod;
+    const weeksMatch = weeksSourceText.match(weeksRegex) || weeksSourceText.match(bareParityRangeRegex);
     let normalizedWeeks = '1-16';
     let rawWeeksMatched = '';
     if (weeksMatch) {
@@ -598,9 +652,7 @@ export function parseTextSchedule(rawText) {
       }
     }
 
-    if (!dayMatch && !timeRangeMatch && !periodMatch) continue;
-
-    const dayOfWeek = dayMatch ? parseDayOfWeek(dayMatch[0]) : 1;
+    const dayOfWeek = dayMatch ? parseDayOfWeek(dayMatch[0]) : (currentDayOfWeek || 1);
     let startPeriod = 0;
     let endPeriod = 0;
     let startTime = '';
@@ -619,26 +671,46 @@ export function parseTextSchedule(rawText) {
       endTime = timeRangeMatch[2].padStart(5, '0');
     }
 
-    // 剔除已识别的时间/星期/节次/周次片段后提取课程名、地点、教师
-    const leftovers = tokens.length >= 2
-      ? tokens.filter((item) => (
-        !/(?:星期|周)[一二三四五六日天1-7]/.test(item)
-        && !/\d{1,2}:\d{2}\s*[-~～]\s*\d{1,2}:\d{2}/.test(item)
-        && !/第?\s*\d{1,2}(?:\s*[-~～]\s*\d{1,2})?\s*节/.test(item)
-        && !weeksTokenRegex.test(item)
-        && !(rawWeeksMatched && item === rawWeeksMatched.trim())
-      ))
-      : textWithoutTimeAndPeriod
-        .replace(rawWeeksMatched || /$^/, ' ')
-        .replace(/[（(]?\s*[单双]\s*周?\s*[)）]?/g, ' ')
-        .split(/\s+/)
+    const trimEdgePunct = (str) => String(str || '').replace(/^[：:，,、;；\-–—\s]+|[：:，,、;；\-–—\s]+$/g, '').trim();
+
+    // 剔除已识别的时间/星期/节次/周次/显式标签片段后提取课程名、地点、教师
+    let leftovers = [];
+    if (tokens.length >= 2) {
+      leftovers = tokens
+        .map((item) => item
+          .replace(/(?:地点|教室|上课地点|位置)\s*[：:]\s*[^，,；;|｜\t]+/g, ' ')
+          .replace(/(?:教师|老师|任课教师|授课教师)\s*[：:]\s*[^，,；;|｜\t]+/g, ' ')
+          .replace(/(?:周次|上课周次)\s*[：:]\s*[^，,；;|｜\t]+/g, ' ')
+        )
+        .filter((item) => (
+          item.trim()
+          && !/(?:星期|周)[一二三四五六日天1-7]/.test(item)
+          && !/\d{1,2}:\d{2}\s*[-~～—–]\s*\d{1,2}:\d{2}/.test(item)
+          && !/第?\s*\d{1,2}(?:\s*[-~～—–]\s*\d{1,2})?\s*节/.test(item)
+          && !weeksTokenRegex.test(item.trim())
+          && !(rawWeeksMatched && item.trim() === rawWeeksMatched.trim())
+        ))
+        .map(trimEdgePunct)
         .filter(Boolean);
+    } else {
+      const stripped = textWithoutTimeAndPeriod
+        .replace(rawWeeksMatched || /$^/, ' ')
+        .replace(/[（(]?\s*[单双]\s*周?\s*[)）]?/g, ' ');
+      const commaParts = stripped.split(/[，,；;]+/).map(trimEdgePunct).filter(Boolean);
+      if (commaParts.length >= 2 || /\s/.test(commaParts[0] || '') && !explicitLocation) {
+        leftovers = commaParts.length >= 2
+          ? commaParts
+          : commaParts[0].split(/\s+/).map(trimEdgePunct).filter(Boolean);
+      } else {
+        leftovers = commaParts;
+      }
+    }
 
     const name = leftovers[0] || '';
     if (!name) continue;
 
-    let location = '';
-    let teacher = '';
+    let location = explicitLocation;
+    let teacher = explicitTeacher;
     for (let i = 1; i < leftovers.length; i += 1) {
       const part = leftovers[i];
       if (!teacher && /(?:老师|教授|讲师|博士)$/.test(part)) {

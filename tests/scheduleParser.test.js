@@ -197,3 +197,72 @@ test('parseTextSchedule 支持单双周后缀、离散周与 JSON 直接粘贴',
   assert.equal(fromJson[0].name, '高等数学 A (上)');
   assert.equal(fromJson[0].location, '敬亭学堂120');
 });
+
+test('parseTextSchedule 准确解析按星期分组的自然语言课表并过滤总结段落', async () => {
+  const { parsePastedAiOutput } = await import('../src/core/imageRecognizer.js');
+  const groupedText = [
+    '这是一份第16周（12月21日—12月27日）的课程表，具体安排如下：',
+    '',
+    '周一（12/21）',
+    '· 10:00 - 11:40：军事理论，地点：敬亭学堂428',
+    '· 15:50 - 18:25：思想道德与法治，地点：敬亭学堂201',
+    '',
+    '周二（12/22）',
+    '· 10:00 - 11:40：高等数学A（上），地点：敬亭学堂120',
+    '· 14:00 - 15:40：大学体育（1），地点：风雨操场',
+    '· 15:50 - 17:30：军事理论，地点：敬亭学堂118',
+    '',
+    '周三（12/23）',
+    '· 10:00 - 11:40：思想道德与法治，地点：敬亭学堂201',
+    '',
+    '周四（12/24）',
+    '· 10:00 - 11:40：高等数学A（上），地点：敬亭学堂120',
+    '· 15:50 - 17:30：通用英语（2），地点：敬亭学堂230',
+    '',
+    '周五（12/25）',
+    '· 08:00 - 09:40：高等数学A（上），地点：敬亭学堂120',
+    '· 10:00 - 11:40：军事理论，地点：敬亭学堂420',
+    '',
+    '周六（12/26）',
+    '· 14:00 - 15:40：大学体育（1），地点：风雨操场',
+    '',
+    '周日（12/27）',
+    '· 无课程安排',
+    '',
+    '总结：',
+    '本周共10节课。周二课最多（3节），周三和周六各只有1节课，周日全天休息。周五有早八的高数课。'
+  ].join('\n');
+
+  const courses = parseTextSchedule(groupedText);
+  assert.equal(courses.length, 11);
+
+  const countByDay = [0, 0, 0, 0, 0, 0, 0, 0];
+  courses.forEach((c) => {
+    countByDay[c.dayOfWeek] += 1;
+  });
+  assert.deepEqual(countByDay.slice(1), [2, 3, 1, 2, 2, 1, 0]);
+
+  assert.equal(courses[0].name, '军事理论');
+  assert.equal(courses[0].dayOfWeek, 1);
+  assert.equal(courses[0].startTime, '10:00');
+  assert.equal(courses[0].endTime, '11:40');
+  assert.equal(courses[0].location, '敬亭学堂428');
+
+  assert.equal(courses[1].name, '思想道德与法治');
+  assert.equal(courses[1].startTime, '15:50');
+  assert.equal(courses[1].endTime, '18:25');
+  assert.equal(courses[1].location, '敬亭学堂201');
+
+  assert.equal(courses[8].name, '高等数学A（上）');
+  assert.equal(courses[8].dayOfWeek, 5);
+  assert.equal(courses[8].startTime, '08:00');
+  assert.equal(courses[8].location, '敬亭学堂120');
+
+  assert.equal(courses[10].name, '大学体育（1）');
+  assert.equal(courses[10].dayOfWeek, 6);
+  assert.equal(courses[10].location, '风雨操场');
+
+  const viaAiHelper = parsePastedAiOutput(groupedText, 'schedule');
+  assert.equal(viaAiHelper.source, 'text');
+  assert.equal(viaAiHelper.items.length, 11);
+});
