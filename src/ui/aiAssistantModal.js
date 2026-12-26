@@ -129,7 +129,15 @@ export function openAiAssistantDialog({ state, actions, initialTab = 'notice' })
       <div class="status-banner ${aiReady ? 'status-banner-ok' : 'status-banner-info'}" style="margin-bottom:10px;">
         ${aiReady
           ? `<strong>当前：AI 增强模式</strong>（模型：<code>${escapeHtml(config.model)}</code> · Key 仅存当前浏览器本地，不经过任何第三方服务器）`
-          : '<strong>当前：本地智能规则模式（免 Key · 免费离线可用）</strong> — 通知提日程、必带物品匹配、.ics 日历和物品导入均已就绪；如需识别复杂课表截图或长群通知，可在下方 2 步配置免费 API Key。'}
+          : '<strong>当前：本地智能规则模式（免 Key · 免费离线可用）</strong> — 通知提日程、必带物品匹配、.ics 日历和物品导入均已就绪；如需识别复杂课表截图或长群通知，可直接用下方免费 AI 网页，或 2 步配置免费 API Key（含 DeepSeek 文本增强）。'}
+      </div>
+
+      <div class="free-ai-quickbar" aria-label="免费 AI 网页直达">
+        <span class="free-ai-quickbar-label">0 Key 直达</span>
+        <a class="chip-link" href="https://chat.deepseek.com/" target="_blank" rel="noopener noreferrer">DeepSeek ↗</a>
+        <a class="chip-link" href="https://www.doubao.com/" target="_blank" rel="noopener noreferrer">豆包 ↗</a>
+        <a class="chip-link" href="https://kimi.moonshot.cn/" target="_blank" rel="noopener noreferrer">Kimi ↗</a>
+        <a class="chip-link" href="https://tongyi.aliyun.com/qianwen/" target="_blank" rel="noopener noreferrer">通义千问 ↗</a>
       </div>
 
         <details class="config-panel" style="margin-bottom:12px;">

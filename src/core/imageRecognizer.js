@@ -1,7 +1,7 @@
 /**
  * 双免费视觉识别核心模块（课表 & 花名册）
- * 1. 0 Key 免费 AI 识图（豆包 / Kimi / 通义千问等一键复制指令 + 粘贴结果秒解）
- * 2. 免费视觉大模型 API 直连（智谱 GLM-4V-Flash / 硅基流动 Qwen2.5-VL / 通义 VL / OpenRouter / 自定义）
+ * 1. 0 Key 免费 AI 识图（DeepSeek / 豆包 / Kimi / 通义千问一键复制指令 + 粘贴结果秒解）
+ * 2. 免费视觉大模型 / 文本增强 API 直连（智谱 GLM-4V-Flash / 硅基流动 Qwen2.5-VL / 通义 VL / OpenRouter / DeepSeek / 自定义）
  */
 import { normalizeCourse, parseTextSchedule } from './scheduleParser.js';
 import { parseStudentRosterText } from './attendanceEngine.js';
@@ -32,6 +32,12 @@ export const VISION_PRESETS = {
     baseUrl: 'https://openrouter.ai/api/v1/chat/completions',
     model: 'google/gemma-3-27b-it:free',
     keyUrl: 'https://openrouter.ai/keys'
+  },
+  deepseek: {
+    label: 'DeepSeek-V3（文本提日程超强，识图请用上方 0 Key 网页直达）',
+    baseUrl: 'https://api.deepseek.com/chat/completions',
+    model: 'deepseek-chat',
+    keyUrl: 'https://platform.deepseek.com/api_keys'
   },
   openai: {
     label: 'OpenAI 兼容自定义接口',
@@ -253,14 +259,14 @@ function buildVisionPrompt(mode) {
 }
 
 /**
- * 导出可复制给豆包 / Kimi / 通义千问等免费 AI 的识图指令
+ * 导出可复制给 DeepSeek / 豆包 / Kimi / 通义千问等免费 AI 的识图指令
  */
 export function buildCopyablePrompt(mode) {
   return buildVisionPrompt(mode);
 }
 
 /**
- * 解析用户从豆包 / Kimi / 通义千问粘贴回来的识别结果（优先 JSON，失败回退文本规则）
+ * 解析用户从 DeepSeek / 豆包 / Kimi / 通义千问粘贴回来的识别结果（优先 JSON，失败回退文本规则）
  */
 export function parsePastedAiOutput(rawText, mode = 'schedule') {
   const cleanText = String(rawText || '').trim();
@@ -335,6 +341,10 @@ export async function recognizeImageWithVisionApi({ dataUrl, mode, apiConfig }) 
   const baseUrl = String(apiConfig?.baseUrl || '').trim();
   const model = String(apiConfig?.model || '').trim();
   const apiKey = String(apiConfig?.apiKey || '').trim();
+
+  if (apiConfig?.preset === 'deepseek' || /deepseek-(?:chat|reasoner)/i.test(model)) {
+    throw new Error('DeepSeek API 为纯文本模型，请切换到上方「0 Key 免费 AI 识图」点 DeepSeek ↗ 网页传图，或切换智谱 GLM-4V-Flash 免费视觉接口');
+  }
 
   if (!baseUrl || !model || !apiKey) {
     throw new Error('请先填写视觉模型的 Base URL、Model 与 API Key');

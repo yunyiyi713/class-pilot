@@ -38,6 +38,8 @@ function openCourseEditorDialog(course, actions, preset = null) {
   const isEdit = Boolean(course);
   const startP = Number(preset?.startPeriod) || 1;
   const endP = Math.min(12, Math.max(startP, Number(preset?.endPeriod) || startP + 1));
+  const currentDisplayWeek = Number(preset?.displayWeek) || 1;
+  const weekDatesRef = Array.isArray(preset?.weekDates) ? preset.weekDates : [];
   const data = course || {
     name: '',
     teacher: '',
@@ -50,11 +52,11 @@ function openCourseEditorDialog(course, actions, preset = null) {
   };
 
   body.innerHTML = `
-    <h3 style="margin:0 0 12px;">${isEdit ? '编辑课程' : '新增课程'}</h3>
+    <h3 style="margin:0 0 12px;">${isEdit ? '编辑课程' : '新增课程 / 特殊单双周课'}</h3>
     <form id="course-edit-form" class="view-stack" style="gap: 10px;">
       <div class="field">
         <label for="ce-name">课程名称</label>
-        <input class="input" id="ce-name" required value="${escapeHtml(data.name)}" placeholder="例如：高等数学 A (上)">
+        <input class="input" id="ce-name" required value="${escapeHtml(data.name)}" placeholder="例如：高等数学 A (上) / 物理实验">
       </div>
       <div class="grid-2" style="gap: 10px;">
         <div class="field">
@@ -64,12 +66,13 @@ function openCourseEditorDialog(course, actions, preset = null) {
           </select>
         </div>
         <div class="field">
-          <label for="ce-weeks">周次（支持 1-16 / 1-15(单) / 2-16(双)）</label>
+          <label for="ce-weeks">周次（支持 1-16 / 1-15(单) / 2-16(双) / 指定周）</label>
           <input class="input" id="ce-weeks" value="${escapeHtml(data.weeks || '1-16')}" placeholder="1-16">
-          <div class="row-actions" style="gap:6px;margin-top:4px;">
+          <div class="row-actions" style="gap:6px;margin-top:4px;flex-wrap:wrap;">
             <button class="chip-btn" type="button" data-week-preset="1-16">全周</button>
             <button class="chip-btn" type="button" data-week-preset="1-15(单)">单周</button>
             <button class="chip-btn" type="button" data-week-preset="2-16(双)">双周</button>
+            <button class="chip-btn" type="button" data-week-preset="${currentDisplayWeek}">仅第${currentDisplayWeek}周</button>
           </div>
         </div>
       </div>
@@ -93,6 +96,28 @@ function openCourseEditorDialog(course, actions, preset = null) {
           <input class="input" id="ce-teacher" value="${escapeHtml(data.teacher || '')}" placeholder="张老师">
         </div>
       </div>
+      <div class="special-remind-box">
+        <label class="special-remind-toggle" for="ce-enable-remind">
+          <input id="ce-enable-remind" type="checkbox">
+          <span>同步开启课前提醒（加入重要事项，出发前推送）</span>
+        </label>
+        <div class="special-remind-fields" id="ce-remind-fields" hidden>
+          <div class="grid-2" style="gap:8px;margin-top:8px;">
+            <div class="field">
+              <label for="ce-remind-before">提前多久推送</label>
+              <select class="select" id="ce-remind-before">
+                <option value="15">出发前 15 分钟</option>
+                <option value="30" selected>出发前 30 分钟</option>
+                <option value="60">出发前 60 分钟</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="ce-remind-items">必带物品（逗号分隔）</label>
+              <input class="input" id="ce-remind-items" placeholder="例如：实验报告、学生证">
+            </div>
+          </div>
+        </div>
+      </div>
       <div class="row-actions" style="justify-content:space-between;margin-top:6px;">
         ${isEdit ? `<button class="btn btn-danger" id="ce-delete" type="button">删除课程</button>` : '<span></span>'}
         <div class="row-actions">
@@ -108,6 +133,12 @@ function openCourseEditorDialog(course, actions, preset = null) {
       const weeksInput = body.querySelector('#ce-weeks');
       if (weeksInput) weeksInput.value = btn.dataset.weekPreset;
     });
+  });
+
+  const remindToggle = body.querySelector('#ce-enable-remind');
+  const remindFields = body.querySelector('#ce-remind-fields');
+  remindToggle?.addEventListener('change', () => {
+    if (remindFields) remindFields.hidden = !remindToggle.checked;
   });
 
   body.querySelector('#ce-cancel')?.addEventListener('click', () => dialog.close());
@@ -126,17 +157,28 @@ function openCourseEditorDialog(course, actions, preset = null) {
     const dayOfWeek = Number(body.querySelector('#ce-day').value);
     const startPeriod = Number(body.querySelector('#ce-start-p').value);
     const endPeriod = Math.max(startPeriod, Number(body.querySelector('#ce-end-p').value));
+    const weeks = body.querySelector('#ce-weeks').value.trim() || '1-16';
+    const location = body.querySelector('#ce-location').value.trim();
+    const teacher = body.querySelector('#ce-teacher').value.trim();
+    const enableRemind = Boolean(remindToggle?.checked);
+    const remindBeforeMin = Number(body.querySelector('#ce-remind-before')?.value) || 30;
+    const remindItemsRaw = body.querySelector('#ce-remind-items')?.value || '';
+    const requiredItems = remindItemsRaw.split(/[、,，\s]+/).map((s) => s.trim()).filter(Boolean);
     const range = getTimeRangeByPeriods(startPeriod, endPeriod);
     const updated = {
       id: isEdit ? course.id : `c_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
       name,
       dayOfWeek,
       ...range,
-      location: body.querySelector('#ce-location').value.trim(),
-      teacher: body.querySelector('#ce-teacher').value.trim(),
-      weeks: body.querySelector('#ce-weeks').value.trim() || '1-16',
+      location,
+      teacher,
+      weeks,
       color: isEdit ? course.color : COURSE_COLORS[Math.floor(Math.random() * COURSE_COLORS.length)]
     };
+
+    const matchedDateObj = weekDatesRef.find((wd) => wd.day === dayOfWeek);
+    const fallbackDate = new Date().toISOString().slice(0, 10);
+    const remindDate = matchedDateObj?.iso || fallbackDate;
 
     actions.updateState((draft) => {
       if (isEdit) {
@@ -144,10 +186,25 @@ function openCourseEditorDialog(course, actions, preset = null) {
       } else {
         draft.courses.push(updated);
       }
+      if (enableRemind) {
+        if (!Array.isArray(draft.importantEvents)) draft.importantEvents = [];
+        draft.importantEvents.unshift({
+          id: `evt_course_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+          title: `${name}（${weeks}）`,
+          date: remindDate,
+          time: range.startTime,
+          location,
+          category: /实验|上机|机房/.test(name) ? 'lab' : (/考|测验/.test(name) ? 'exam' : 'activity'),
+          requiredItems,
+          remindBeforeMin,
+          note: `由课表同步提醒 · 第${range.startPeriod}-${range.endPeriod}节`,
+          completed: false
+        });
+      }
       draft.isDemoSchedule = false;
     });
     dialog.close();
-    showToast(isEdit ? '课程已更新' : '已添加新课程', 'success');
+    showToast(enableRemind ? '已保存课程并开启出发前提醒' : (isEdit ? '课程已更新' : '已添加新课程'), 'success');
   });
 
   dialog.showModal();
@@ -236,16 +293,22 @@ function openSemesterSettingsDialog(state, actions) {
   dialog.showModal();
 }
 
-function renderMatrixHtml(matrix, weekDates, focusCourseId) {
+function renderMatrixHtml(matrix, weekDates, focusCourseId, activeDay) {
   return `
     <div class="timetable-matrix pastel-matrix">
       <div class="timetable-matrix-head pastel-head">
         <div class="timetable-head-time" aria-hidden="true"></div>
         ${weekDates.map((wd) => `
-          <div class="pastel-day-col ${wd.isToday ? 'is-today' : ''}">
+          <button
+            class="pastel-day-col ${wd.isToday ? 'is-today' : ''} ${activeDay === wd.day ? 'is-selected' : ''}"
+            data-pick-day="${wd.day}"
+            type="button"
+            title="点击聚焦 ${wd.shortEn} ${wd.mmdd}（${wd.label}）"
+            aria-pressed="${activeDay === wd.day ? 'true' : 'false'}"
+          >
             <span class="pastel-day-en">${wd.shortEn}</span>
             <span class="pastel-day-date">${wd.mmdd}</span>
-          </div>
+          </button>
         `).join('')}
       </div>
 
@@ -259,7 +322,7 @@ function renderMatrixHtml(matrix, weekDates, focusCourseId) {
             const occupied = section.occupiedKeys.has(`${wd.day}-${slot.period}`);
             if (occupied) return '';
             return `<button
-              class="timetable-empty-cell pastel-empty-cell ${wd.isToday ? 'is-today-col' : ''}"
+              class="timetable-empty-cell pastel-empty-cell ${wd.isToday ? 'is-today-col' : ''} ${activeDay === wd.day ? 'is-selected-col' : ''}"
               style="grid-column: ${wd.day + 1}; grid-row: ${rIdx + 1};"
               data-add-slot-day="${wd.day}"
               data-add-slot-period="${slot.period}"
@@ -399,11 +462,6 @@ export function renderScheduleView(container, state, actions) {
 
       <section class="card schedule-canvas-card">
         <div class="mobile-schedule-toolbar">
-          <div class="day-tabs" aria-label="移动端星期切换">
-            ${weekDates.map((wd) => `
-              <button class="day-tab ${selectedDayMobile === wd.day ? 'active' : ''}" data-day-tab="${wd.day}" type="button">${wd.label}${wd.isToday ? '·今' : ''}</button>
-            `).join('')}
-          </div>
           <div class="row-actions" style="justify-content:space-between;">
             <button class="btn btn-sm" id="sch-toggle-mobile-matrix" type="button">${showMatrixOnMobile ? '切到单日卡片' : '看完整周课表'}</button>
             <div class="row-actions" style="gap:6px;">
@@ -416,6 +474,19 @@ export function renderScheduleView(container, state, actions) {
         <div id="sch-share-result" style="display:none;margin-bottom:10px;"></div>
 
         <div class="schedule-mobile-only ${showMatrixOnMobile ? 'is-hidden' : ''}">
+          <div class="pastel-date-strip" role="tablist" aria-label="按日期切换单日课表">
+            ${weekDates.map((wd) => `
+              <button
+                class="pastel-day-col ${wd.isToday ? 'is-today' : ''} ${selectedDayMobile === wd.day ? 'is-selected' : ''}"
+                data-pick-day="${wd.day}"
+                type="button"
+                aria-pressed="${selectedDayMobile === wd.day ? 'true' : 'false'}"
+              >
+                <span class="pastel-day-en">${wd.shortEn}</span>
+                <span class="pastel-day-date">${wd.mmdd}</span>
+              </button>
+            `).join('')}
+          </div>
           ${renderMobileDayHtml(matrix, selectedDayMobile, focusCourseId)}
         </div>
 
@@ -423,13 +494,13 @@ export function renderScheduleView(container, state, actions) {
           ${state.courses.length === 0
             ? `<div class="empty-state" style="padding:36px 12px;">
                  <div style="font-size:15px;font-weight:700;margin-bottom:6px;color:var(--text);">课表已清空</div>
-                 <p class="muted" style="margin:0 0 12px;">可通过下方粘贴文本、免费 AI 识图（豆包/Kimi/通义）或点击右上角「+ 加课」添加。</p>
+                 <p class="muted" style="margin:0 0 12px;">可通过下方粘贴文本、免费 AI 识图（DeepSeek/豆包/Kimi/通义）或点击右上角「+ 加课」添加。</p>
                  <div class="row-actions" style="justify-content:center;">
                    <button class="btn btn-primary btn-sm" id="sch-empty-ocr" type="button">免费 AI 识图导入</button>
                    <button class="btn btn-sm" id="sch-empty-add" type="button">+ 手动加课</button>
                  </div>
                </div>`
-            : renderMatrixHtml(matrix, weekDates, focusCourseId)}
+            : renderMatrixHtml(matrix, weekDates, focusCourseId, selectedDayMobile)}
         </div>
       </section>
 
@@ -603,7 +674,8 @@ export function renderScheduleView(container, state, actions) {
   container.querySelector('#sch-ocr-image-alt')?.addEventListener('click', openOcr);
   container.querySelector('#sch-empty-ocr')?.addEventListener('click', openOcr);
 
-  const openAdd = () => openCourseEditorDialog(null, actions);
+  const editorMeta = { displayWeek, weekDates };
+  const openAdd = () => openCourseEditorDialog(null, actions, editorMeta);
   container.querySelector('#sch-add-course')?.addEventListener('click', openAdd);
   container.querySelector('#sch-empty-add')?.addEventListener('click', openAdd);
 
@@ -612,20 +684,21 @@ export function renderScheduleView(container, state, actions) {
       const dayOfWeek = Number(btn.dataset.addSlotDay);
       const startPeriod = Number(btn.dataset.addSlotPeriod) || 1;
       const endPeriod = Math.min(12, startPeriod + 1);
-      openCourseEditorDialog(null, actions, { dayOfWeek, startPeriod, endPeriod });
+      openCourseEditorDialog(null, actions, { ...editorMeta, dayOfWeek, startPeriod, endPeriod });
     });
   });
 
   container.querySelectorAll('[data-edit-course]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const course = state.courses.find((c) => c.id === btn.dataset.editCourse);
-      if (course) openCourseEditorDialog(course, actions);
+      if (course) openCourseEditorDialog(course, actions, editorMeta);
     });
   });
 
-  container.querySelectorAll('[data-day-tab]').forEach((btn) => {
+  container.querySelectorAll('[data-pick-day]').forEach((btn) => {
     btn.addEventListener('click', () => {
-      selectedDayMobile = Number(btn.dataset.dayTab);
+      const picked = Number(btn.dataset.pickDay);
+      selectedDayMobile = picked;
       renderScheduleView(container, state, actions);
     });
   });

@@ -1,8 +1,8 @@
 /**
  * 统一图片智能识别弹窗（支持课表 & 点名花名册）
  * 双免费通道：
- * 1. 0 Key 免费 AI 识图（豆包 / Kimi / 通义千问一键复制指令 + 粘贴结果秒解）
- * 2. 免费视觉 API 直连（智谱 GLM-4V-Flash / 硅基流动 Qwen2.5-VL / 通义 VL / OpenRouter / 自定义）
+ * 1. 0 Key 免费 AI 识图（DeepSeek / 豆包 / Kimi / 通义千问一键复制指令 + 粘贴结果秒解）
+ * 2. 免费视觉 API 直连（智谱 GLM-4V-Flash / 硅基流动 Qwen2.5-VL / 通义 VL / OpenRouter / DeepSeek / 自定义）
  */
 import {
   VISION_PRESETS,
@@ -156,7 +156,8 @@ export function openImageImportDialog({ mode, state, actions }) {
             <span class="step-num">2</span>
             <div style="flex:1;min-width:0;">
               <strong>打开任意免费 AI 发送截图 + 指令</strong>
-              <div class="row-actions" style="gap:6px;margin-top:4px;">
+              <div class="row-actions" style="gap:6px;margin-top:4px;flex-wrap:wrap;">
+                <a class="chip-link" href="https://chat.deepseek.com/" target="_blank" rel="noopener noreferrer">DeepSeek ↗</a>
                 <a class="chip-link" href="https://www.doubao.com/" target="_blank" rel="noopener noreferrer">豆包 ↗</a>
                 <a class="chip-link" href="https://kimi.moonshot.cn/" target="_blank" rel="noopener noreferrer">Kimi ↗</a>
                 <a class="chip-link" href="https://tongyi.aliyun.com/qianwen/" target="_blank" rel="noopener noreferrer">通义千问 ↗</a>

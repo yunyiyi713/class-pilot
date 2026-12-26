@@ -266,3 +266,24 @@ test('parseTextSchedule 准确解析按星期分组的自然语言课表并过�
   assert.equal(viaAiHelper.source, 'text');
   assert.equal(viaAiHelper.items.length, 11);
 });
+
+test('isCourseInWeek 与 parseTextSchedule 智能识别纯单双周、离散周与仅单次特殊课', () => {
+  assert.equal(isCourseInWeek('单周', 3), true);
+  assert.equal(isCourseInWeek('单周', 4), false);
+  assert.equal(isCourseInWeek('仅双周', 6), true);
+  assert.equal(isCourseInWeek('仅双周', 7), false);
+
+  const specialText = [
+    '大学物理实验 周二 5-6节 实验楼A201 单周',
+    '创新创业研讨 周五 7-8节 敬亭学堂305 仅双周',
+    '高数习题补课 周日 10:00-11:40 敬亭学堂120 第16周',
+    '阶段性上机 周三 3-4节 机房B102 第3、5、7周'
+  ].join('\n');
+
+  const courses = parseTextSchedule(specialText);
+  assert.equal(courses.length, 4);
+  assert.equal(courses[0].weeks, '1-15(单)');
+  assert.equal(courses[1].weeks, '2-16(双)');
+  assert.equal(courses[2].weeks, '16');
+  assert.equal(courses[3].weeks, '3,5,7');
+});

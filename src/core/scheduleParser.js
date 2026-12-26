@@ -632,7 +632,10 @@ export function parseTextSchedule(rawText) {
       .replace(/第?\s*\d{1,2}(?:\s*[-~～—–]\s*\d{1,2})?\s*节/g, ' ');
 
     const weeksSourceText = explicitWeeks || textWithoutTimeAndPeriod;
-    const weeksMatch = weeksSourceText.match(weeksRegex) || weeksSourceText.match(bareParityRangeRegex);
+    const bareSingleOrDoubleRegex = /(?:仅\s*)?([单双])\s*周|[（(]\s*([单双])\s*周?\s*[)）]/;
+    // 匹配周次时排除纯教室编号（如 A201）后面的“单周/双周”，避免误抓 01(单)
+    const weeksRegex = new RegExp(`(?<![A-Za-z0-9])${weeksPatternStr}`);
+    const weeksMatch = weeksSourceText.match(weeksRegex) || weeksSourceText.match(/(?<![A-Za-z0-9])(\d{1,2}\s*[-~～]\s*\d{1,2})\s*[（(]?\s*([单双])\s*[)）]?/);
     let normalizedWeeks = '1-16';
     let rawWeeksMatched = '';
     if (weeksMatch) {
@@ -649,6 +652,17 @@ export function parseTextSchedule(rawText) {
         normalizedWeeks = normalizedWeeks.replace(/单周?/g, '').replace(/周/g, '').replace(/[()]/g, '') + '(单)';
       } else if (/双/.test(normalizedWeeks) && !/\(双\)/.test(normalizedWeeks)) {
         normalizedWeeks = normalizedWeeks.replace(/双周?/g, '').replace(/周/g, '').replace(/[()]/g, '') + '(双)';
+      }
+      // 离散单周如 "16周" -> "16"，"3,5,7周" -> "3,5,7"
+      if (/^\d{1,2}(?:,\d{1,2})*周$/.test(normalizedWeeks)) {
+        normalizedWeeks = normalizedWeeks.replace(/周$/, '');
+      }
+    } else {
+      const bareParityMatch = weeksSourceText.match(bareSingleOrDoubleRegex);
+      if (bareParityMatch) {
+        rawWeeksMatched = bareParityMatch[0];
+        const parityChar = bareParityMatch[1] || bareParityMatch[2];
+        normalizedWeeks = parityChar === '单' ? '1-15(单)' : '2-16(双)';
       }
     }
 
@@ -783,6 +797,12 @@ export function isCourseInWeek(weeksStr, currentWeek) {
     .replace(/、/g, ',')
     .replace(/第/g, '')
     .replace(/\s+/g, '');
+
+  // 纯单周 / 双周（无数字区间）直接按目标周奇偶判定
+  if (!/\d/.test(cleaned)) {
+    if (/单/.test(cleaned)) return targetWeek % 2 === 1;
+    if (/双/.test(cleaned)) return targetWeek % 2 === 0;
+  }
 
   const segments = cleaned.split(',').filter(Boolean);
   let matchedAnyToken = false;
