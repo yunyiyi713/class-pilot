@@ -24,7 +24,7 @@ export function openImageImportDialog({ mode, state, actions }) {
   if (!dialog || !body) return;
 
   const isSchedule = mode === 'schedule';
-  const isDemoSchedule = Boolean(isSchedule && state.isDemoSchedule);
+  const isDemoTarget = isSchedule ? Boolean(state.isDemoSchedule) : Boolean(state.isDemoRoster);
   let visionConfig = loadVisionConfig();
   // 已配置 API Key 时默认直连，否则默认打开 0 Key 豆包/Kimi/通义一键识图
   let engine = visionConfig.apiKey ? 'vision' : 'free-ai';
@@ -243,8 +243,8 @@ export function openImageImportDialog({ mode, state, actions }) {
   }
 
   function render() {
-    const replaceLabel = isSchedule ? '覆盖替换课表（清空预设）' : '替换现有花名册';
-    const mergeLabel = isSchedule ? '追加到现有课表' : '合并追加';
+    const replaceLabel = isSchedule ? '覆盖替换课表（清空预设）' : '覆盖替换名单（清空预设）';
+    const mergeLabel = isSchedule ? '追加到现有课表' : '追加到现有名单';
 
     body.innerHTML = `
       <div class="card-header" style="margin-bottom:8px;">
@@ -274,8 +274,8 @@ export function openImageImportDialog({ mode, state, actions }) {
 
       <div class="row-actions" style="justify-content:flex-end;margin-top:14px;flex-wrap:wrap;">
         <button class="btn" id="img-cancel-btn" type="button">取消</button>
-        <button class="btn ${isDemoSchedule ? '' : 'btn-primary'}" id="img-merge-btn" type="button" ${recognizedItems.length === 0 ? 'disabled' : ''}>${mergeLabel}</button>
-        <button class="btn ${isDemoSchedule ? 'btn-primary' : ''}" id="img-replace-btn" type="button" ${recognizedItems.length === 0 ? 'disabled' : ''}>${replaceLabel}</button>
+        <button class="btn ${isDemoTarget ? '' : 'btn-primary'}" id="img-merge-btn" type="button" ${recognizedItems.length === 0 ? 'disabled' : ''}>${mergeLabel}</button>
+        <button class="btn ${isDemoTarget ? 'btn-primary' : ''}" id="img-replace-btn" type="button" ${recognizedItems.length === 0 ? 'disabled' : ''}>${replaceLabel}</button>
       </div>
     `;
 
@@ -323,8 +323,9 @@ export function openImageImportDialog({ mode, state, actions }) {
 
       actions.updateState((draft) => {
         draft.students = replaceAll ? normalized : [...draft.students, ...normalized];
+        draft.isDemoRoster = false;
       });
-      showToast(`已${replaceAll ? '替换' : '追加'} ${normalized.length} 位同学`, 'success');
+      showToast(`已${replaceAll ? '覆盖替换' : '追加'} ${normalized.length} 位同学`, 'success');
     }
 
     dialog.close();

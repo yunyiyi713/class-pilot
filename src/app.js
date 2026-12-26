@@ -4,7 +4,15 @@
 import { decodeSharePayload } from './core/shareCodec.js';
 import { getCurrentAndNextCourse, normalizeCourse } from './core/scheduleParser.js';
 import { formatDateKey } from './core/studyEngine.js';
-import { buildProactiveReminders } from './core/eventEngine.js';
+import {
+  DEFAULT_REMIND_BEFORE_MIN,
+  EVENT_CATEGORY_PRESETS,
+  buildProactiveReminders,
+  computeEventDepartureMeta,
+  exportEventsToIcs,
+  exportSingleEventToIcs,
+  getDueDepartureReminders
+} from './core/eventEngine.js';
 import { analyzeWeatherAdvice, buildManualWeather } from './core/weatherService.js';
 import { getState, subscribe, updateState } from './state/store.js';
 import { renderDashboardView } from './ui/dashboardView.js';
@@ -53,9 +61,144 @@ const actions = {
     openAiAssistantDialog({ state: getState(), actions, initialTab });
   },
   openUrgentReminder() {
-    openUrgentReminderDialog(getState(), { manual: true });
+    openUrgentReminderDialog(getState(), { manual: true, mode: 'preview' });
+  },
+  previewImportantEvents(events, mode = 'added') {
+    if (!Array.isArray(events) || events.length === 0) return;
+    openUrgentReminderDialog(getState(), { manual: true, focusEvents: events, mode });
+  },
+  triggerDepartureTest(evt) {
+    const state = getState();
+    const target = evt || (state.importantEvents || []).find((e) => !e.done);
+    if (!target) {
+      showToast('当前没有可测试的未完成日程', 'info');
+      return;
+    }
+    const notifSupported = typeof window !== 'undefined' && 'Notification' in window;
+    if (notifSupported && Notification.permission === 'granted') {
+      try {
+        new Notification('ClassPilot 出发前提醒（测试）', {
+          body: `${target.title}${target.location ? ` · ${target.location}` : ''}${target.requiredItems?.length ? ` · 带齐：${target.requiredItems.join('、')}` : ''}`
+        });
+      } catch {
+        // 忽略系统通知被拦截时的异常
+      }
+    }
+    openUrgentReminderDialog(state, { manual: true, focusEvents: [target], mode: 'departure' });
   }
 };
+
+function playGentleChime() {
+  try {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const now = ctx.currentTime;
+    const notes = [587.33, 880]; // D5 -> A5 柔和双音提示
+    notes.forEach((freq, idx) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, now + idx * 0.16);
+      gain.gain.setValueAtTime(0.0001, now + idx * 0.16);
+      gain.gain.exponentialRampToValueAtTime(0.09, now + idx * 0.16 + 0.03);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + idx * 0.16 + 0.42);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now + idx * 0.16);
+      osc.stop(now + idx * 0.16 + 0.45);
+    });
+    setTimeout(() => ctx.close?.(), 900);
+  } catch {
+    // 忽略浏览器自动播放策略限制
+  }
+}
+
+function triggerIcsDownload(icsText, filename = 'classpilot-event.ics') {
+  const blob = new Blob([icsText], { type: 'text/calendar;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function getDueTodayOrTomorrow(state, now = new Date()) {
+  const currentWeek = Number(state.currentWeek) || 0;
+  const { todayCourses } = getCurrentAndNextCourse(state.courses, now, currentWeek);
+  const weatherState = state.weather || { city: '合肥', lat: 31.8206, lon: 117.2272, cached: null, manualMode: null };
+  const rawWeather = weatherState.manualMode
+    ? buildManualWeather(weatherState.manualMode, weatherState.city)
+    : weatherState.cached;
+  const weatherAdvice = rawWeather ? analyzeWeatherAdvice(rawWeather) : null;
+
+  const { urgentEvents } = buildProactiveReminders({
+    events: state.importantEvents || [],
+    todayCourses,
+    weatherAdvice,
+    packingItems: state.packingItems || [],
+    nowDate: now
+  });
+
+  return {
+    todayCourses,
+    weatherAdvice,
+    urgentEvents,
+    dueTodayOrTomorrow: urgentEvents.filter((evt) => evt.daysLeft === 0 || evt.daysLeft === 1)
+  };
+}
+
+function renderUrgentFloatingBar(state) {
+  const bar = document.getElementById('urgent-floating-bar');
+  if (!bar) return;
+
+  const now = new Date();
+  const todayKey = formatDateKey(now);
+  const { dueTodayOrTomorrow } = getDueTodayOrTomorrow(state, now);
+
+  if (dueTodayOrTomorrow.length === 0 || state.dismissedReminderDate === todayKey) {
+    bar.hidden = true;
+    bar.innerHTML = '';
+    return;
+  }
+
+  const nearest = dueTodayOrTomorrow[0];
+  const meta = computeEventDepartureMeta(nearest, now);
+  const itemCount = Array.isArray(nearest.requiredItems) ? nearest.requiredItems.length : 0;
+
+  bar.hidden = false;
+  bar.innerHTML = `
+    <div class="urgent-floating-inner">
+      <div class="urgent-floating-copy" id="urgent-bar-open" role="button" tabindex="0">
+        <span class="urgent-countdown-pill">${escapeHtml(meta.countdownLabel)}</span>
+        <strong class="urgent-floating-title">${escapeHtml(nearest.title)}</strong>
+        ${dueTodayOrTomorrow.length > 1 ? `<span class="urgent-floating-more">+${dueTodayOrTomorrow.length - 1}</span>` : ''}
+        ${itemCount > 0 ? `<span class="urgent-floating-sub">带 ${itemCount} 样</span>` : ''}
+      </div>
+      <div class="urgent-floating-actions">
+        <button class="btn btn-sm btn-primary" id="urgent-bar-expand" type="button">展开重点</button>
+        <button class="btn btn-sm" id="urgent-bar-ack" type="button">已确认</button>
+      </div>
+    </div>
+  `;
+
+  const reopen = () => openUrgentReminderDialog(getState(), { manual: true, mode: 'preview' });
+  bar.querySelector('#urgent-bar-expand')?.addEventListener('click', reopen);
+  bar.querySelector('#urgent-bar-open')?.addEventListener('click', reopen);
+  bar.querySelector('#urgent-bar-open')?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      reopen();
+    }
+  });
+  bar.querySelector('#urgent-bar-ack')?.addEventListener('click', () => {
+    updateState((draft) => {
+      draft.dismissedReminderDate = todayKey;
+    });
+    showToast('今日重要提醒已确认，有新事项或到点仍会提醒您', 'info');
+  });
+}
 
 function applyTheme(theme) {
   document.documentElement.setAttribute('data-theme', theme === 'dark' ? 'dark' : 'light');
@@ -137,40 +280,35 @@ function renderCurrentView() {
   else if (activeTab === 'study') renderStudyView(appMain, state, actions, params);
 
   prependSubpageBar();
+  renderUrgentFloatingBar(state);
 }
 
-function openUrgentReminderDialog(state, { manual = false } = {}) {
+function openUrgentReminderDialog(state, { manual = false, focusEvents = null, mode = 'preview' } = {}) {
   const now = new Date();
   const todayKey = formatDateKey(now);
-  const currentWeek = Number(state.currentWeek) || 0;
-  const { todayCourses } = getCurrentAndNextCourse(state.courses, now, currentWeek);
+  const { weatherAdvice, dueTodayOrTomorrow } = getDueTodayOrTomorrow(state, now);
 
-  const weatherState = state.weather || { city: '合肥', lat: 31.8206, lon: 117.2272, cached: null, manualMode: null };
-  const rawWeather = weatherState.manualMode
-    ? buildManualWeather(weatherState.manualMode, weatherState.city)
-    : weatherState.cached;
-  const weatherAdvice = rawWeather ? analyzeWeatherAdvice(rawWeather) : null;
+  const displayEvents = Array.isArray(focusEvents) && focusEvents.length > 0
+    ? focusEvents.map((evt) => {
+        const meta = computeEventDepartureMeta(evt, now);
+        return { ...evt, meta };
+      })
+    : dueTodayOrTomorrow.map((evt) => ({
+        ...evt,
+        meta: computeEventDepartureMeta(evt, now)
+      }));
 
-  const { urgentEvents } = buildProactiveReminders({
-    events: state.importantEvents || [],
-    todayCourses,
-    weatherAdvice,
-    packingItems: state.packingItems || [],
-    nowDate: now
-  });
-
-  const dueTodayOrTomorrow = urgentEvents.filter((evt) => evt.daysLeft === 0 || evt.daysLeft === 1);
-  if (dueTodayOrTomorrow.length === 0) {
+  if (displayEvents.length === 0) {
     if (manual) showToast('今明两天暂无临近重要日程', 'info');
     return;
   }
 
-  // 若用户已授权浏览器系统通知，每天自动推送一次
   const notifSupported = typeof window !== 'undefined' && 'Notification' in window;
-  if (!manual && notifSupported && Notification.permission === 'granted' && state.notifiedReminderDate !== todayKey) {
+  // 若为自动打开预览且已授权通知，每天推送一次汇总通知
+  if (!manual && mode === 'preview' && notifSupported && Notification.permission === 'granted' && state.notifiedReminderDate !== todayKey) {
     try {
       new Notification('ClassPilot 临近重要日程提醒', {
-        body: dueTodayOrTomorrow.map((e) => `${e.urgencyLabel} ${e.title}`).join('；')
+        body: displayEvents.map((e) => `${e.meta.countdownLabel} · ${e.title}`).join('；')
       });
       updateState((draft) => {
         draft.notifiedReminderDate = todayKey;
@@ -180,13 +318,35 @@ function openUrgentReminderDialog(state, { manual = false } = {}) {
     }
   }
 
-  if (!manual && state.dismissedReminderDate === todayKey) return;
+  if (!manual && mode === 'preview' && state.dismissedReminderDate === todayKey) return;
+
+  if (mode === 'departure' && state.reminderSoundEnabled !== false) {
+    playGentleChime();
+  }
 
   const dialog = document.getElementById('urgent-reminder-dialog');
   const body = document.getElementById('urgent-reminder-body');
   if (!dialog || !body) return;
 
+  const headingText = mode === 'departure'
+    ? `🔔 该出发了！重要事项提醒（${displayEvents.length} 项）`
+    : mode === 'added'
+      ? `✅ 已录入 · 重要事项重点速览（${displayEvents.length} 项）`
+      : `⚡ 重点速览 · 临近重要事项（${displayEvents.length} 项）`;
+
+  const subText = mode === 'departure'
+    ? '已到达您设定的出发提醒时间，请核对必带物品后准时出发。'
+    : mode === 'added'
+      ? '已自动提取时间地点、出发提前量与必带物品，可直接勾选核对或写入手机日历。'
+      : '先看重点再做事：勾选确认随身物品，收起后仍会保留在顶部金条方便随时查看。';
+
   const notifPermission = notifSupported ? Notification.permission : 'unsupported';
+  const checkedRecord = state.checkedPackingToday?.date === todayKey
+    ? (state.checkedPackingToday.names || [])
+    : [];
+  const checkedSet = new Set(checkedRecord);
+  const soundEnabled = state.reminderSoundEnabled !== false;
+
   const weatherTip = weatherAdvice && (weatherAdvice.needsUmbrella || weatherAdvice.needsWarmClothes)
     ? `<div class="status-banner status-banner-info" style="margin-top:10px;">
         <strong>天气联动提醒：</strong>${escapeHtml(weatherAdvice.city)} ${escapeHtml(weatherAdvice.summary)}（${weatherAdvice.tempMin}℃ ~ ${weatherAdvice.tempMax}℃）· ${escapeHtml(weatherAdvice.adviceList.join('；'))}
@@ -194,40 +354,80 @@ function openUrgentReminderDialog(state, { manual = false } = {}) {
     : '';
 
   body.innerHTML = `
-    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;">
-      <h3 style="margin:0;">⚠️ 临近重要日程提醒（${dueTodayOrTomorrow.length} 项）</h3>
-      <button class="btn btn-sm" id="urgent-close-x" type="button" aria-label="关闭">✕</button>
-    </div>
-    <p class="card-sub" style="margin-bottom:10px;">今天与明天有需要提前准备的重要安排，请确认带齐物品。</p>
-    <div class="timeline" style="max-height:260px;overflow:auto;">
-      ${dueTodayOrTomorrow.map((evt) => `
-        <div class="list-item" style="align-items:flex-start;">
-          <div style="flex:1;min-width:0;">
-            <div class="item-title">
-              <span class="badge badge-absent">${escapeHtml(evt.urgencyLabel)}</span>
-              ${escapeHtml(evt.title)}
-            </div>
-            <div class="item-meta">${escapeHtml(evt.date)}${evt.time ? ` ${escapeHtml(evt.time)}` : ''}${evt.location ? ` · ${escapeHtml(evt.location)}` : ''}</div>
-            ${evt.requiredItems?.length ? `<div class="tag-row" style="margin-top:5px;">${evt.requiredItems.map((it) => `<span class="badge">带：${escapeHtml(it)}</span>`).join('')}</div>` : ''}
-          </div>
-        </div>
-      `).join('')}
-    </div>
-    ${weatherTip}
-    ${notifSupported && notifPermission !== 'granted' ? `
-      <div class="row-actions" style="justify-content:space-between;align-items:center;margin-top:10px;">
-        <span class="muted" style="font-size:12px;">授权后可接收浏览器系统通知提醒</span>
-        <button class="btn btn-sm" id="urgent-enable-notif" type="button">${notifPermission === 'denied' ? '通知已被拒绝' : '开启系统通知'}</button>
+    <div class="urgent-quick-head">
+      <div>
+        <h3 style="margin:0;font-size:17px;">${escapeHtml(headingText)}</h3>
+        <p class="card-sub" style="margin:4px 0 0;">${escapeHtml(subText)}</p>
       </div>
-    ` : ''}
-    <div class="row-actions" style="justify-content:flex-end;margin-top:14px;">
-      <button class="btn btn-sm" id="urgent-go-packing" type="button">查看出门清单</button>
+      <button class="btn btn-sm" id="urgent-close-x" type="button" aria-label="收起到顶部条" title="收起到顶部条">✕</button>
+    </div>
+
+    <div class="timeline" style="max-height:320px;overflow:auto;gap:10px;">
+      ${displayEvents.map((evt, idx) => {
+        const cat = EVENT_CATEGORY_PRESETS[evt.category] || EVENT_CATEGORY_PRESETS.other;
+        const remindMin = evt.meta?.remindBeforeMin || DEFAULT_REMIND_BEFORE_MIN;
+        const triggerLabel = evt.meta?.isAllDay ? '当天 08:00 推' : `提前 ${remindMin} 分钟推`;
+        return `
+          <div class="urgent-quick-card">
+            <div class="urgent-quick-card-top">
+              <span class="urgent-countdown-pill ${mode === 'departure' ? 'is-departure' : ''}">${escapeHtml(evt.meta?.countdownLabel || '临近')}</span>
+              <span class="badge">${escapeHtml(triggerLabel)}</span>
+            </div>
+            <div class="urgent-quick-title">${cat.icon} ${escapeHtml(evt.title)}</div>
+            <div class="urgent-key-row">
+              <span>🕒 <strong>${escapeHtml(evt.date)}${evt.time ? ` ${escapeHtml(evt.time)}` : '（全天）'}</strong></span>
+              ${evt.location ? `<span>📍 <strong>${escapeHtml(evt.location)}</strong></span>` : ''}
+            </div>
+            ${evt.requiredItems?.length ? `
+              <div class="urgent-pack-row">
+                ${evt.requiredItems.map((it) => {
+                  const isChecked = checkedSet.has(it);
+                  return `<button class="urgent-pack-chip ${isChecked ? 'is-checked' : ''}" type="button" data-toggle-pack="${escapeHtml(it)}" aria-pressed="${isChecked ? 'true' : 'false'}">${isChecked ? '☑' : '☐'} ${escapeHtml(it)}</button>`;
+                }).join('')}
+              </div>
+            ` : ''}
+            <div class="row-actions" style="justify-content:flex-end;margin-top:6px;">
+              <button class="btn btn-sm" type="button" data-export-single-ics="${idx}">写入手机日历 (.ics)</button>
+            </div>
+          </div>
+        `;
+      }).join('')}
+    </div>
+
+    ${weatherTip}
+
+    <div class="urgent-quick-footer-tools">
+      <button class="btn btn-sm" id="urgent-toggle-sound" type="button">${soundEnabled ? '🔊 提示音：开' : '🔇 提示音：关'}</button>
+      ${displayEvents.length > 1 ? `<button class="btn btn-sm" id="urgent-export-all-ics" type="button">全部写入日历 (.ics)</button>` : ''}
+      ${notifSupported ? `<button class="btn btn-sm" id="urgent-enable-notif" type="button">${notifPermission === 'granted' ? '通知已开（点此测试）' : notifPermission === 'denied' ? '通知已拒绝' : '开启系统通知'}</button>` : ''}
+    </div>
+
+    <div class="row-actions" style="justify-content:flex-end;margin-top:12px;">
+      <button class="btn btn-sm" id="urgent-go-packing" type="button">出门清单</button>
       <button class="btn btn-sm" id="urgent-go-events" type="button">管理日程</button>
-      <button class="btn btn-sm btn-primary" id="urgent-dismiss-today" type="button">今日不再提醒</button>
+      <button class="btn btn-sm" id="urgent-collapse-bar" type="button">收起到顶部条</button>
+      <button class="btn btn-sm btn-primary" id="urgent-dismiss-today" type="button">今日已确认</button>
     </div>
   `;
 
-  body.querySelector('#urgent-close-x')?.addEventListener('click', () => dialog.close());
+  body.querySelector('#urgent-close-x')?.addEventListener('click', () => {
+    dialog.close();
+    if (mode === 'added' || mode === 'departure') {
+      updateState((draft) => {
+        draft.dismissedReminderDate = '';
+      });
+    }
+    renderUrgentFloatingBar(getState());
+  });
+  body.querySelector('#urgent-collapse-bar')?.addEventListener('click', () => {
+    dialog.close();
+    if (mode === 'added' || mode === 'departure') {
+      updateState((draft) => {
+        draft.dismissedReminderDate = '';
+      });
+    }
+    renderUrgentFloatingBar(getState());
+  });
   body.querySelector('#urgent-go-packing')?.addEventListener('click', () => {
     dialog.close();
     actions.navigate('packing');
@@ -241,23 +441,104 @@ function openUrgentReminderDialog(state, { manual = false } = {}) {
     updateState((draft) => {
       draft.dismissedReminderDate = todayKey;
     });
-    showToast('已确认提醒，今日不再自动弹出', 'info');
+    showToast('已确认今日提醒，有新事项或到达出发时间仍会提醒', 'info');
+  });
+  body.querySelector('#urgent-toggle-sound')?.addEventListener('click', () => {
+    const nextEnabled = !soundEnabled;
+    updateState((draft) => {
+      draft.reminderSoundEnabled = nextEnabled;
+    });
+    if (nextEnabled) playGentleChime();
+    openUrgentReminderDialog(getState(), { manual: true, focusEvents, mode });
+  });
+  body.querySelectorAll('[data-toggle-pack]').forEach((chip) => {
+    chip.addEventListener('click', () => {
+      const name = chip.dataset.togglePack;
+      let nowChecked = false;
+      updateState((draft) => {
+        const currentList = draft.checkedPackingToday?.date === todayKey
+          ? [...(draft.checkedPackingToday.names || [])]
+          : [];
+        const existingIdx = currentList.indexOf(name);
+        if (existingIdx >= 0) {
+          currentList.splice(existingIdx, 1);
+          nowChecked = false;
+        } else {
+          currentList.push(name);
+          nowChecked = true;
+        }
+        draft.checkedPackingToday = { date: todayKey, names: currentList };
+      });
+      chip.classList.toggle('is-checked', nowChecked);
+      chip.setAttribute('aria-pressed', nowChecked ? 'true' : 'false');
+      chip.textContent = `${nowChecked ? '☑' : '☐'} ${name}`;
+    });
+  });
+  body.querySelectorAll('[data-export-single-ics]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const evt = displayEvents[Number(btn.dataset.exportSingleIcs)];
+      if (!evt) return;
+      triggerIcsDownload(exportSingleEventToIcs(evt), `classpilot-${evt.date || 'event'}.ics`);
+      showToast('已导出单条 .ics 日历（含出发前闹钟），打开即可导入手机日历', 'success');
+    });
+  });
+  body.querySelector('#urgent-export-all-ics')?.addEventListener('click', () => {
+    triggerIcsDownload(exportEventsToIcs(displayEvents), 'classpilot-urgent-events.ics');
+    showToast(`已导出 ${displayEvents.length} 条 .ics 日历（含精准提前闹钟）`, 'success');
   });
   body.querySelector('#urgent-enable-notif')?.addEventListener('click', async () => {
     if (!notifSupported) return;
+    if (Notification.permission === 'granted') {
+      new Notification('ClassPilot 出发前提醒测试', {
+        body: displayEvents.map((e) => `${e.meta?.countdownLabel || ''} · ${e.title}`).join('；')
+      });
+      showToast('已发送浏览器系统通知测试', 'success');
+      return;
+    }
     const perm = await Notification.requestPermission();
     if (perm === 'granted') {
-      showToast('已开启浏览器日程系统通知', 'success');
-      updateState((draft) => {
-        draft.notifiedReminderDate = todayKey;
-      });
-      dialog.close();
+      showToast('已开启浏览器系统通知，出发前将自动推送', 'success');
+      openUrgentReminderDialog(getState(), { manual: true, focusEvents, mode });
     } else {
-      showToast('未获得通知权限，仍将在页内弹窗提醒您', 'info');
+      showToast('未获得通知权限，仍将在页内强提醒弹窗与顶部金条提示', 'info');
     }
   });
 
   if (!dialog.open) dialog.showModal();
+}
+
+function checkDepartureReminders() {
+  const state = getState();
+  const now = new Date();
+  const dueList = getDueDepartureReminders(state.importantEvents || [], state.pushedDepartureMap || {}, now);
+  if (dueList.length === 0) return;
+
+  const todayCutoff = Date.now() - 7 * 86400000;
+  updateState((draft) => {
+    const nextMap = {};
+    Object.entries(draft.pushedDepartureMap || {}).forEach(([k, ts]) => {
+      if (Number(ts) >= todayCutoff) nextMap[k] = ts;
+    });
+    dueList.forEach((item) => {
+      nextMap[item.dedupeKey] = Date.now();
+    });
+    draft.pushedDepartureMap = nextMap;
+  });
+
+  const dueEvents = dueList.map((item) => item.event);
+  const notifSupported = typeof window !== 'undefined' && 'Notification' in window;
+  if (notifSupported && Notification.permission === 'granted') {
+    try {
+      const first = dueList[0];
+      new Notification(`出发前提醒：${first.event.title}`, {
+        body: `${first.meta.countdownLabel}${first.event.location ? ` · ${first.event.location}` : ''}${first.event.requiredItems?.length ? ` · 带齐：${first.event.requiredItems.join('、')}` : ''}`
+      });
+    } catch {
+      // 忽略系统通知被拦截时的异常
+    }
+  }
+
+  openUrgentReminderDialog(getState(), { manual: true, focusEvents: dueEvents, mode: 'departure' });
 }
 
 async function checkShareHash() {
@@ -379,6 +660,8 @@ subscribe(() => {
 renderCurrentView();
 checkShareHash().then((hasShareDialog) => {
   if (!hasShareDialog) {
-    openUrgentReminderDialog(getState(), { manual: false });
+    openUrgentReminderDialog(getState(), { manual: false, mode: 'preview' });
   }
 });
+setTimeout(checkDepartureReminders, 1500);
+setInterval(checkDepartureReminders, 30000);

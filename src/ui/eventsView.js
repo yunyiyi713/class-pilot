@@ -4,9 +4,13 @@
 import { getCurrentAndNextCourse } from '../core/scheduleParser.js';
 import { formatDateKey } from '../core/studyEngine.js';
 import {
+  DEFAULT_REMIND_BEFORE_MIN,
   EVENT_CATEGORY_PRESETS,
+  REMIND_BEFORE_OPTIONS,
   buildProactiveReminders,
+  computeEventDepartureMeta,
   exportEventsToIcs,
+  exportSingleEventToIcs,
   parseEventsFromText,
   parseIcsText
 } from '../core/eventEngine.js';
@@ -128,11 +132,14 @@ export function renderEventsView(container, state, actions) {
           </div>
         ` : ''}
 
-        <div class="row-actions" style="justify-content:space-between;margin-bottom:8px;">
+        <div class="row-actions" style="justify-content:space-between;margin-bottom:8px;gap:6px;">
           <button class="btn btn-sm" id="evt-toggle-form-btn" type="button">${showEventForm ? '收起表单' : '+ 手动添加日程'}</button>
-          <button class="btn btn-sm" id="evt-notif-btn" type="button">
-            ${notifPermission === 'granted' ? '浏览器提醒已开启（点此测试）' : notifPermission === 'denied' ? '浏览器提醒已被拒绝' : '开启浏览器系统通知'}
-          </button>
+          <div class="row-actions" style="gap:6px;">
+            <button class="btn btn-sm" id="evt-test-departure-btn" type="button">测试出发推送</button>
+            <button class="btn btn-sm" id="evt-notif-btn" type="button">
+              ${notifPermission === 'granted' ? '系统通知已开（测试）' : notifPermission === 'denied' ? '系统通知已被拒绝' : '开启系统通知'}
+            </button>
+          </div>
         </div>
 
         ${showEventForm ? `
@@ -149,9 +156,12 @@ export function renderEventsView(container, state, actions) {
             </div>
             <div class="grid-2" style="gap:8px;">
               <input class="input" id="evt-location" type="text" placeholder="地点（可选）">
-              <input class="input" id="evt-items" type="text" placeholder="必带物品，逗号分隔（留空自动匹配）">
+              <select class="select" id="evt-remind-before" title="出发前推送提醒时间">
+                ${REMIND_BEFORE_OPTIONS.map((min) => `<option value="${min}" ${min === DEFAULT_REMIND_BEFORE_MIN ? 'selected' : ''}>出发前 ${min} 分钟推送</option>`).join('')}
+              </select>
             </div>
-            <button class="btn btn-sm btn-primary" type="submit">保存日程</button>
+            <input class="input" id="evt-items" type="text" placeholder="必带物品，逗号分隔（留空自动匹配）">
+            <button class="btn btn-sm btn-primary" type="submit">保存日程并立即预览重点</button>
           </form>
         ` : ''}
 
@@ -161,19 +171,30 @@ export function renderEventsView(container, state, actions) {
               ${(state.importantEvents || []).map((evt) => {
                 const cat = EVENT_CATEGORY_PRESETS[evt.category] || EVENT_CATEGORY_PRESETS.other;
                 const urgentMatch = urgentEvents.find((u) => u.id === evt.id);
+                const meta = computeEventDepartureMeta(evt, now);
+                const remindMin = meta.remindBeforeMin;
                 return `
-                  <div class="list-item" style="align-items:flex-start;opacity:${evt.done ? '0.55' : '1'};">
-                    <div style="flex:1;min-width:0;">
-                      <div class="item-title" style="text-decoration:${evt.done ? 'line-through' : 'none'};">
-                        ${cat.icon} ${escapeHtml(evt.title)}
-                        ${urgentMatch && !evt.done ? `<span class="badge ${urgentMatch.daysLeft <= 1 ? 'badge-absent' : 'badge-leave'}">${escapeHtml(urgentMatch.urgencyLabel)}</span>` : ''}
+                  <div class="list-item" style="align-items:flex-start;opacity:${evt.done ? '0.55' : '1'};flex-direction:column;gap:8px;">
+                    <div style="display:flex;justify-content:space-between;align-items:flex-start;width:100%;gap:8px;">
+                      <div style="flex:1;min-width:0;">
+                        <div class="item-title" style="text-decoration:${evt.done ? 'line-through' : 'none'};">
+                          ${cat.icon} ${escapeHtml(evt.title)}
+                          ${urgentMatch && !evt.done ? `<span class="badge ${urgentMatch.daysLeft <= 1 ? 'badge-absent' : 'badge-leave'}">${escapeHtml(urgentMatch.urgencyLabel)}</span>` : ''}
+                          ${!evt.done ? `<span class="urgent-countdown-pill" style="font-size:11px;padding:1px 7px;">${escapeHtml(meta.countdownLabel)}</span>` : ''}
+                        </div>
+                        <div class="item-meta">${escapeHtml(evt.date)}${evt.time ? ` ${escapeHtml(evt.time)}` : '（全天 · 08:00 推）'}${evt.location ? ` · ${escapeHtml(evt.location)}` : ''}</div>
+                        ${evt.requiredItems?.length ? `<div class="tag-row" style="margin-top:4px;">${evt.requiredItems.map((it) => `<span class="badge">带：${escapeHtml(it)}</span>`).join('')}</div>` : ''}
                       </div>
-                      <div class="item-meta">${escapeHtml(evt.date)}${evt.time ? ` ${escapeHtml(evt.time)}` : ''}${evt.location ? ` · ${escapeHtml(evt.location)}` : ''}</div>
-                      ${evt.requiredItems?.length ? `<div class="tag-row" style="margin-top:4px;">${evt.requiredItems.map((it) => `<span class="badge">带：${escapeHtml(it)}</span>`).join('')}</div>` : ''}
+                      <div class="row-actions" style="gap:4px;flex-wrap:nowrap;">
+                        <button class="btn btn-sm" data-toggle-evt="${escapeHtml(evt.id)}" type="button">${evt.done ? '撤回' : '完成'}</button>
+                        <button class="btn btn-sm btn-danger" data-del-evt="${escapeHtml(evt.id)}" type="button">删</button>
+                      </div>
                     </div>
-                    <div class="row-actions" style="gap:4px;flex-wrap:nowrap;">
-                      <button class="btn btn-sm" data-toggle-evt="${escapeHtml(evt.id)}" type="button">${evt.done ? '撤回' : '完成'}</button>
-                      <button class="btn btn-sm btn-danger" data-del-evt="${escapeHtml(evt.id)}" type="button">删</button>
+                    <div class="row-actions" style="justify-content:space-between;width:100%;gap:6px;">
+                      <select class="select" data-remind-evt="${escapeHtml(evt.id)}" style="width:auto;min-height:30px;padding:2px 8px;font-size:12px;" aria-label="出发前提醒提前量">
+                        ${REMIND_BEFORE_OPTIONS.map((min) => `<option value="${min}" ${min === remindMin ? 'selected' : ''}>提前 ${min} 分钟推</option>`).join('')}
+                      </select>
+                      <button class="btn btn-sm" data-ics-evt="${escapeHtml(evt.id)}" type="button">写入日历 (.ics)</button>
                     </div>
                   </div>
                 `;
@@ -198,6 +219,7 @@ export function renderEventsView(container, state, actions) {
         draft.importantEvents = [...parsed, ...(draft.importantEvents || [])];
       });
       showToast(`已智能导入 ${parsed.length} 条重要日程并同步出门物品`, 'success');
+      actions.previewImportantEvents?.(parsed, 'added');
     });
   }
 
@@ -244,6 +266,7 @@ export function renderEventsView(container, state, actions) {
         draft.importantEvents = [...imported, ...(draft.importantEvents || [])];
       });
       showToast(`已导入 ${imported.length} 条 .ics 日程并匹配必带物品`, 'success');
+      actions.previewImportantEvents?.(imported, 'added');
     } catch (err) {
       showToast(`读取 .ics 失败：${err.message}`, 'error');
     }
@@ -263,6 +286,11 @@ export function renderEventsView(container, state, actions) {
   container.querySelector('#evt-toggle-form-btn')?.addEventListener('click', () => {
     showEventForm = !showEventForm;
     renderEventsView(container, state, actions);
+  });
+
+  container.querySelector('#evt-test-departure-btn')?.addEventListener('click', () => {
+    const firstOpen = (state.importantEvents || []).find((e) => !e.done) || null;
+    actions.triggerDepartureTest?.(firstOpen);
   });
 
   container.querySelector('#evt-notif-btn')?.addEventListener('click', async () => {
@@ -294,6 +322,7 @@ export function renderEventsView(container, state, actions) {
     const date = container.querySelector('#evt-date').value;
     const time = container.querySelector('#evt-time').value;
     const location = container.querySelector('#evt-location').value.trim();
+    const remindBeforeMin = Number(container.querySelector('#evt-remind-before')?.value) || DEFAULT_REMIND_BEFORE_MIN;
     const rawItems = container.querySelector('#evt-items').value.trim();
     if (!title || !date) return;
 
@@ -301,24 +330,25 @@ export function renderEventsView(container, state, actions) {
       ? rawItems.split(/[、,，\s]+/).map((s) => s.trim()).filter(Boolean)
       : (EVENT_CATEGORY_PRESETS[category]?.defaultItems || []);
 
+    const newEvent = {
+      id: `evt_man_${Date.now()}`,
+      title,
+      category,
+      date,
+      time,
+      location,
+      requiredItems: customItems,
+      remindBeforeMin,
+      notes: '',
+      done: false
+    };
+
     actions.updateState((draft) => {
-      draft.importantEvents = [
-        {
-          id: `evt_man_${Date.now()}`,
-          title,
-          category,
-          date,
-          time,
-          location,
-          requiredItems: customItems,
-          notes: '',
-          done: false
-        },
-        ...(draft.importantEvents || [])
-      ];
+      draft.importantEvents = [newEvent, ...(draft.importantEvents || [])];
     });
     showEventForm = false;
     showToast('已添加重要日程并同步至出门清单', 'success');
+    actions.previewImportantEvents?.([newEvent], 'added');
   });
 
   container.querySelectorAll('[data-toggle-evt]').forEach((btn) => {
@@ -338,6 +368,28 @@ export function renderEventsView(container, state, actions) {
         draft.importantEvents = (draft.importantEvents || []).filter((e) => e.id !== id);
       });
       showToast('已删除日程', 'info');
+    });
+  });
+
+  container.querySelectorAll('[data-remind-evt]').forEach((sel) => {
+    sel.addEventListener('change', () => {
+      const id = sel.dataset.remindEvt;
+      const nextMin = Number(sel.value) || DEFAULT_REMIND_BEFORE_MIN;
+      actions.updateState((draft) => {
+        const target = (draft.importantEvents || []).find((e) => e.id === id);
+        if (target) target.remindBeforeMin = nextMin;
+      });
+      showToast(`已设为出发前 ${nextMin} 分钟提醒`, 'success');
+    });
+  });
+
+  container.querySelectorAll('[data-ics-evt]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const id = btn.dataset.icsEvt;
+      const target = (state.importantEvents || []).find((e) => e.id === id);
+      if (!target) return;
+      triggerDownloadText(exportSingleEventToIcs(target), `classpilot-${target.date || 'event'}.ics`);
+      showToast('已导出单条 .ics 日历（含出发前闹钟）', 'success');
     });
   });
 }

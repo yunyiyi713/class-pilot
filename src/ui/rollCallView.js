@@ -9,7 +9,8 @@ import {
   computeStudentWeights,
   pickWeightedStudent,
   formatAttendanceReport,
-  exportAttendanceCsv
+  exportAttendanceCsv,
+  parseStudentRosterText
 } from '../core/attendanceEngine.js';
 import { buildXlsxWorkbook } from '../core/xlsxBuilder.js';
 import { getCurrentAndNextCourse } from '../core/scheduleParser.js';
@@ -44,51 +45,104 @@ function openRosterDialog(state, actions) {
   const body = document.getElementById('roster-dialog-body');
   if (!dialog || !body) return;
 
-  const lines = state.students.map((s) => `${s.no} ${s.name}`).join('\n');
+  const isDemoRoster = Boolean(state.isDemoRoster);
+  const currentLines = state.students.map((s) => `${s.no} ${s.name}`).join('\n');
+  const initialText = isDemoRoster ? '' : currentLines;
+
   body.innerHTML = `
     <h3 style="margin:0 0 6px;">管理班级花名册</h3>
-    <p class="card-sub" style="margin-bottom:12px;">每行一位同学，格式：<code>学号 姓名</code>（也支持仅输入姓名或 Tab/逗号分隔）</p>
+    <p class="card-sub" style="margin-bottom:12px;">每行一位同学，支持 <code>学号 姓名</code>、纯姓名或直接从 Excel 复制粘贴</p>
     <div class="field" style="margin-bottom:10px;">
       <label for="roster-class-name">班级名称</label>
       <input class="input" id="roster-class-name" type="text" value="${escapeHtml(state.className || '')}" placeholder="如：软工26-1班">
     </div>
     <div class="field" style="margin-bottom:14px;">
-      <label for="roster-textarea">学生列表（当前 ${state.students.length} 人）</label>
-      <textarea class="textarea" id="roster-textarea" style="min-height: 200px;">${escapeHtml(lines)}</textarea>
+      <div class="row-actions" style="justify-content:space-between;align-items:center;">
+        <label for="roster-textarea">学生列表（当前 ${state.students.length} 人${isDemoRoster ? ' · 演示预设' : ''}）</label>
+        <div class="row-actions" style="gap:6px;">
+          ${state.students.length > 0 ? `<button class="btn btn-sm" id="roster-load-current" type="button">填入当前名单</button>` : ''}
+          <button class="btn btn-sm" id="roster-clear-input" type="button">清空输入框</button>
+        </div>
+      </div>
+      <textarea class="textarea" id="roster-textarea" style="min-height: 200px;" placeholder="直接粘贴班级花名册，每行一位同学，支持学号+姓名、纯姓名或表格复制内容…">${escapeHtml(initialText)}</textarea>
     </div>
-    <div class="row-actions" style="justify-content:flex-end;">
+    <div class="row-actions" style="justify-content:flex-end;flex-wrap:wrap;">
       <button class="btn" id="roster-cancel" type="button">取消</button>
-      <button class="btn btn-primary" id="roster-save" type="button">保存花名册</button>
+      <button class="btn ${isDemoRoster ? '' : 'btn-primary'}" id="roster-append" type="button">追加到现有名单</button>
+      <button class="btn ${isDemoRoster ? 'btn-primary' : ''}" id="roster-replace" type="button">覆盖替换名单（清预设）</button>
     </div>
   `;
 
+  const textarea = body.querySelector('#roster-textarea');
   body.querySelector('#roster-cancel').addEventListener('click', () => dialog.close());
-  body.querySelector('#roster-save').addEventListener('click', () => {
+  body.querySelector('#roster-clear-input')?.addEventListener('click', () => {
+    if (textarea) {
+      textarea.value = '';
+      textarea.focus();
+    }
+  });
+  body.querySelector('#roster-load-current')?.addEventListener('click', () => {
+    if (textarea) textarea.value = currentLines;
+  });
+
+  function parseRosterFromTextarea() {
+    const rawText = textarea?.value || '';
+    const parsed = parseStudentRosterText(rawText);
+    if (parsed.length > 0) {
+      return parsed.map((item, index) => ({
+        id: `s_${Date.now()}_${index}`,
+        no: item.no || String(index + 1).padStart(3, '0'),
+        name: item.name
+      }));
+    }
+    return [];
+  }
+
+  body.querySelector('#roster-append')?.addEventListener('click', () => {
     const className = body.querySelector('#roster-class-name').value.trim() || '我的班级';
-    const rawLines = body.querySelector('#roster-textarea').value
-      .split(/\r?\n/)
-      .map((line) => line.trim())
-      .filter(Boolean);
+    const incoming = parseRosterFromTextarea();
+    if (incoming.length === 0) {
+      showToast('未识别到有效姓名，请先粘贴花名册', 'warning');
+      return;
+    }
 
-    const students = rawLines.map((line, index) => {
-      const parts = line.split(/[\s,\t，]+/).filter(Boolean);
-      const hasNo = parts.length >= 2 && /\d/.test(parts[0]);
-      const no = hasNo ? parts[0] : String(index + 1).padStart(3, '0');
-      const name = hasNo ? parts.slice(1).join('') : parts.join('');
-      return { id: `s_${no}_${index}`, no, name };
-    }).filter((item) => item.name);
+    let addedCount = 0;
+    actions.updateState((draft) => {
+      draft.className = className;
+      const existingKeys = new Set(draft.students.map((s) => `${String(s.no || '').trim()}|${String(s.name || '').trim()}`));
+      const existingNames = new Set(draft.students.map((s) => String(s.name || '').trim()));
+      const toAdd = incoming.filter((item) => {
+        const key = `${item.no}|${item.name}`;
+        if (existingKeys.has(key) || (item.no.length <= 3 && existingNames.has(item.name))) {
+          return false;
+        }
+        existingKeys.add(key);
+        existingNames.add(item.name);
+        return true;
+      });
+      addedCount = toAdd.length;
+      draft.students = [...draft.students, ...toAdd];
+      draft.isDemoRoster = false;
+    });
+    dialog.close();
+    showToast(`已追加 ${addedCount} 位同学（自动去重）`, 'success');
+  });
 
+  body.querySelector('#roster-replace')?.addEventListener('click', () => {
+    const className = body.querySelector('#roster-class-name').value.trim() || '我的班级';
+    const students = parseRosterFromTextarea();
     if (students.length === 0) {
-      showToast('请至少保留一位同学', 'warning');
+      showToast('请至少输入一位同学再覆盖替换', 'warning');
       return;
     }
 
     actions.updateState((draft) => {
       draft.className = className;
       draft.students = students;
+      draft.isDemoRoster = false;
     });
     dialog.close();
-    showToast(`已更新花名册（${students.length} 人）`, 'success');
+    showToast(`已覆盖替换为 ${students.length} 位同学`, 'success');
   });
 
   dialog.showModal();
@@ -164,6 +218,13 @@ export function renderRollCallView(container, state, actions, routeParams = {}) 
           <button class="btn" id="rc-export-csv" type="button">导出 CSV</button>
         </div>
 
+        ${state.isDemoRoster && state.students.length > 0 ? `
+          <div class="demo-preset-banner">
+            <span>当前为演示花名册（${state.students.length} 人），粘贴或识图时可直接覆盖替换</span>
+            <button class="btn btn-sm" id="rc-clear-demo-roster" type="button">一键清除预设</button>
+          </div>
+        ` : ''}
+
         ${lastPicked ? `
           <div class="picked-banner">
             <div>
@@ -177,7 +238,9 @@ export function renderRollCallView(container, state, actions, routeParams = {}) 
       </section>
 
       <section class="student-list">
-        ${state.students.map((student) => {
+        ${state.students.length === 0
+          ? `<div class="empty-state">暂无点名名单，请点击上方「花名册」粘贴导入或「图片识名单」一键导入。</div>`
+          : state.students.map((student) => {
           const currentStatus = currentRecord.statuses[student.id] || '';
           const showReviewBtn = currentStatus === 'absent' || currentStatus === 'leave';
           return `
@@ -237,6 +300,15 @@ export function renderRollCallView(container, state, actions, routeParams = {}) 
 
   container.querySelector('#rc-manage-roster')?.addEventListener('click', () => {
     openRosterDialog(state, actions);
+  });
+
+  container.querySelector('#rc-clear-demo-roster')?.addEventListener('click', () => {
+    actions.updateState((draft) => {
+      draft.students = [];
+      draft.isDemoRoster = false;
+    });
+    lastPicked = null;
+    showToast('已清除演示花名册，可随时粘贴或识图导入新名单', 'info');
   });
 
   container.querySelector('#rc-mark-all-present')?.addEventListener('click', () => {

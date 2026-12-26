@@ -3,6 +3,9 @@
  */
 import { addDays, formatDateKey } from './studyEngine.js';
 
+export const REMIND_BEFORE_OPTIONS = [15, 30, 60, 120];
+export const DEFAULT_REMIND_BEFORE_MIN = 30;
+
 export const EVENT_CATEGORY_PRESETS = {
   exam: {
     label: '考试/测验',
@@ -364,6 +367,7 @@ export function parseEventsFromText(text, baseDate = new Date()) {
       location,
       category,
       requiredItems,
+      remindBeforeMin: DEFAULT_REMIND_BEFORE_MIN,
       notes: line,
       done: false
     });
@@ -433,6 +437,7 @@ export function parseIcsText(icsText) {
           location: current.location || '',
           category,
           requiredItems: uniqueStrings([...explicitItems, ...defaultItems]),
+          remindBeforeMin: DEFAULT_REMIND_BEFORE_MIN,
           notes: current.notes || '',
           done: false
         });
@@ -473,7 +478,124 @@ export function parseIcsText(icsText) {
 }
 
 /**
- * 将重要日程导出为标准 .ics 日历文本（含提前提醒 VALARM）
+ * 计算日程出发前提醒元数据（使用本地日期构造，避免 UTC 偏移）
+ */
+export function computeEventDepartureMeta(evt, nowDate = new Date()) {
+  const rawDate = String(evt?.date || '').trim();
+  const dateParts = rawDate.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+  const remindBeforeMin = REMIND_BEFORE_OPTIONS.includes(Number(evt?.remindBeforeMin))
+    ? Number(evt.remindBeforeMin)
+    : DEFAULT_REMIND_BEFORE_MIN;
+
+  if (!dateParts) {
+    return {
+      remindBeforeMin,
+      eventTimeMs: NaN,
+      triggerTimeMs: NaN,
+      minutesUntilEvent: NaN,
+      minutesUntilTrigger: NaN,
+      isAllDay: true,
+      countdownLabel: '待定时间',
+      isDueForDeparturePush: false
+    };
+  }
+
+  const year = Number(dateParts[1]);
+  const month = Number(dateParts[2]) - 1;
+  const day = Number(dateParts[3]);
+  const rawTime = String(evt?.time || '').trim();
+  const timeMatch = rawTime.match(/^(\d{1,2}):(\d{2})$/);
+  const isAllDay = !timeMatch;
+
+  const eventDate = isAllDay
+    ? new Date(year, month, day, 8, 0, 0, 0)
+    : new Date(year, month, day, Number(timeMatch[1]), Number(timeMatch[2]), 0, 0);
+
+  const eventTimeMs = eventDate.getTime();
+  // 全天无具体时间的日程当天 08:00 推送；定时日程按提前 N 分钟推送
+  const triggerTimeMs = isAllDay ? eventTimeMs : eventTimeMs - remindBeforeMin * 60000;
+  const nowMs = nowDate.getTime();
+  const minutesUntilEvent = Math.round((eventTimeMs - nowMs) / 60000);
+  const minutesUntilTrigger = Math.round((triggerTimeMs - nowMs) / 60000);
+  const daysLeft = getDateDiffDays(rawDate, nowDate);
+
+  let countdownLabel = '';
+  if (isAllDay) {
+    if (daysLeft === 0) {
+      countdownLabel = minutesUntilEvent > 0
+        ? `今天 08:00 提醒`
+        : minutesUntilEvent >= -60
+          ? '今日全天提醒'
+          : '今日事项';
+    } else if (daysLeft === 1) {
+      countdownLabel = '明天 08:00 提醒';
+    } else if (daysLeft > 1) {
+      countdownLabel = `${daysLeft}天后全天`;
+    } else {
+      countdownLabel = `已过${Math.abs(daysLeft)}天`;
+    }
+  } else if (minutesUntilEvent < 0) {
+    countdownLabel = minutesUntilEvent >= -15 ? '已开始' : '已过时';
+  } else if (minutesUntilTrigger > 0 && minutesUntilTrigger <= 180) {
+    const hrs = Math.floor(minutesUntilTrigger / 60);
+    const mins = minutesUntilTrigger % 60;
+    countdownLabel = hrs > 0
+      ? (mins > 0 ? `${hrs} 小时 ${mins} 分后出发` : `${hrs} 小时后出发`)
+      : `${minutesUntilTrigger} 分钟后出发`;
+  } else if (minutesUntilTrigger <= 0 && minutesUntilEvent >= 0) {
+    countdownLabel = minutesUntilEvent === 0 ? '马上开始' : `出发提醒 · 剩 ${minutesUntilEvent} 分钟`;
+  } else if (daysLeft === 0) {
+    countdownLabel = `今天 ${pad2(Number(timeMatch[1]))}:${pad2(Number(timeMatch[2]))}`;
+  } else if (daysLeft === 1) {
+    countdownLabel = `明天 ${pad2(Number(timeMatch[1]))}:${pad2(Number(timeMatch[2]))}`;
+  } else if (daysLeft > 1) {
+    countdownLabel = `${daysLeft}天后 ${pad2(Number(timeMatch[1]))}:${pad2(Number(timeMatch[2]))}`;
+  } else {
+    countdownLabel = `已过${Math.abs(daysLeft)}天`;
+  }
+
+  const isDueForDeparturePush = !evt?.done
+    && nowMs >= triggerTimeMs
+    && nowMs <= eventTimeMs + 15 * 60000;
+
+  return {
+    remindBeforeMin,
+    eventTimeMs,
+    triggerTimeMs,
+    minutesUntilEvent,
+    minutesUntilTrigger,
+    isAllDay,
+    countdownLabel,
+    isDueForDeparturePush
+  };
+}
+
+/**
+ * 筛选此刻已到出发推送窗口且尚未推送过的重要日程
+ */
+export function getDueDepartureReminders(events = [], pushedMap = {}, nowDate = new Date()) {
+  const pushed = pushedMap || {};
+  const list = [];
+
+  (events || []).forEach((evt) => {
+    if (!evt || evt.done || !evt.id || !evt.date) return;
+    const meta = computeEventDepartureMeta(evt, nowDate);
+    if (!meta.isDueForDeparturePush) return;
+    const dedupeKey = `${evt.id}@${evt.date}_${evt.time || 'allday'}_${meta.remindBeforeMin}`;
+    if (pushed[dedupeKey]) return;
+    list.push({
+      event: evt,
+      meta,
+      dedupeKey
+    });
+  });
+
+  list.sort((a, b) => a.meta.eventTimeMs - b.meta.eventTimeMs);
+  return list;
+}
+
+/**
+ * 将重要日程导出为标准 .ics 日历文本（含精准提前出发提醒 VALARM）
  */
 export function exportEventsToIcs(events) {
   const nowStamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d{3}Z$/, 'Z');
@@ -489,6 +611,9 @@ export function exportEventsToIcs(events) {
     if (!evt?.date || !evt?.title) return;
     const compactDate = evt.date.replace(/-/g, '');
     const hasTime = /^\d{2}:\d{2}$/.test(evt.time || '');
+    const remindMin = REMIND_BEFORE_OPTIONS.includes(Number(evt.remindBeforeMin))
+      ? Number(evt.remindBeforeMin)
+      : DEFAULT_REMIND_BEFORE_MIN;
     const itemsText = Array.isArray(evt.requiredItems) && evt.requiredItems.length > 0
       ? `必带物品：${evt.requiredItems.join('、')}`
       : '';
@@ -508,14 +633,21 @@ export function exportEventsToIcs(events) {
     if (descParts.length > 0) lines.push(`DESCRIPTION:${escapeIcsValue(descParts.join('\n'))}`);
     lines.push('BEGIN:VALARM');
     lines.push('ACTION:DISPLAY');
-    lines.push(`DESCRIPTION:${escapeIcsValue(`提醒：${evt.title}${itemsText ? `（${itemsText}）` : ''}`)}`);
-    lines.push(hasTime ? 'TRIGGER:-PT60M' : 'TRIGGER:-PT12H');
+    lines.push(`DESCRIPTION:${escapeIcsValue(`出发提醒：${evt.title}${itemsText ? `（${itemsText}）` : ''}`)}`);
+    lines.push(hasTime ? `TRIGGER:-PT${remindMin}M` : 'TRIGGER;RELATED=START:PT8H');
     lines.push('END:VALARM');
     lines.push('END:VEVENT');
   });
 
   lines.push('END:VCALENDAR');
   return lines.join('\r\n');
+}
+
+/**
+ * 导出单条重要日程为 .ics 日历文件文本
+ */
+export function exportSingleEventToIcs(evt) {
+  return exportEventsToIcs(evt ? [evt] : []);
 }
 
 function mapTriggerPrefix(prefixText) {

@@ -275,11 +275,16 @@ export function openAiAssistantDialog({ state, actions, initialTab = 'notice' })
 
     body.querySelector('#ai-import-events-btn')?.addEventListener('click', () => {
       if (extractedEvents.length === 0) return;
+      const withRemind = extractedEvents.map((evt) => ({
+        ...evt,
+        remindBeforeMin: Number(evt.remindBeforeMin) || 30
+      }));
       actions.updateState((draft) => {
-        draft.importantEvents = [...extractedEvents, ...(draft.importantEvents || [])];
+        draft.importantEvents = [...withRemind, ...(draft.importantEvents || [])];
       });
-      showToast(`已导入 ${extractedEvents.length} 条重要日程并联动出门清单`, 'success');
+      showToast(`已导入 ${withRemind.length} 条重要日程并联动出门清单`, 'success');
       dialog.close();
+      actions.previewImportantEvents?.(withRemind, 'added');
     });
 
     body.querySelectorAll('[data-apply-tpl]').forEach((btn) => {

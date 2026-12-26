@@ -13,6 +13,7 @@ export function buildDefaultState(nowDate = new Date()) {
     className: '软工26-1班',
     semesterStartDate: getDefaultSemesterStartDate(nowDate),
     isDemoSchedule: true,
+    isDemoRoster: true,
     currentWeek: 0,
     courses: [
       {
@@ -290,6 +291,7 @@ export function buildDefaultState(nowDate = new Date()) {
         location: '博学楼B105',
         category: 'exam',
         requiredItems: ['身份证', '学生证', '2B铅笔与橡皮', '黑色签字笔'],
+        remindBeforeMin: 30,
         notes: '提前15分钟到场，禁止携带编程计算器',
         done: false
       },
@@ -301,6 +303,7 @@ export function buildDefaultState(nowDate = new Date()) {
         location: '实验楼C401',
         category: 'lab',
         requiredItems: ['学生证', '实验报告', 'U盘/充电线'],
+        remindBeforeMin: 30,
         notes: '拷贝演示PPT与源码备份',
         done: false
       }
@@ -323,6 +326,8 @@ export function buildDefaultState(nowDate = new Date()) {
     },
     dismissedReminderDate: '',
     notifiedReminderDate: '',
+    pushedDepartureMap: {},
+    reminderSoundEnabled: true,
     wallpaper: {
       type: 'none',
       presetId: 'aurora',

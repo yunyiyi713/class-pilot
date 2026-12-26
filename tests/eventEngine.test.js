@@ -2,7 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   buildProactiveReminders,
+  computeEventDepartureMeta,
   exportEventsToIcs,
+  exportSingleEventToIcs,
+  getDueDepartureReminders,
   inferEventCategory,
   parseEventsFromText,
   parseIcsText,
@@ -147,6 +150,85 @@ test('analyzeWeatherAdvice 正确判断带伞与添衣阈值', () => {
   });
   assert.equal(cold.needsUmbrella, false);
   assert.equal(cold.needsWarmClothes, true);
+});
+
+test('computeEventDepartureMeta 准确计算定时与全天日程出发窗口', () => {
+  const timedEvt = {
+    id: 'e_timed',
+    title: '高数期中测验',
+    date: '2026-12-26',
+    time: '10:00',
+    remindBeforeMin: 30,
+    done: false
+  };
+
+  // 提前 50 分钟：还未到出发推送窗口
+  const metaEarly = computeEventDepartureMeta(timedEvt, new Date(2026, 11, 26, 9, 10, 0));
+  assert.equal(metaEarly.isDueForDeparturePush, false);
+  assert.equal(metaEarly.countdownLabel, '20 分钟后出发');
+
+  // 提前 25 分钟：进入出发推送窗口
+  const metaDue = computeEventDepartureMeta(timedEvt, new Date(2026, 11, 26, 9, 35, 0));
+  assert.equal(metaDue.isDueForDeparturePush, true);
+  assert.equal(metaDue.minutesUntilEvent, 25);
+
+  // 全天无时间日程：当天 08:00 触发推送
+  const allDayEvt = {
+    id: 'e_allday',
+    title: '材料提交截止',
+    date: '2026-12-26',
+    time: '',
+    done: false
+  };
+  const allDayBefore = computeEventDepartureMeta(allDayEvt, new Date(2026, 11, 26, 7, 30, 0));
+  assert.equal(allDayBefore.isAllDay, true);
+  assert.equal(allDayBefore.isDueForDeparturePush, false);
+  const allDayAt = computeEventDepartureMeta(allDayEvt, new Date(2026, 11, 26, 8, 5, 0));
+  assert.equal(allDayAt.isDueForDeparturePush, true);
+});
+
+test('getDueDepartureReminders 过滤已推送记录并按时间排序', () => {
+  const now = new Date(2026, 11, 26, 9, 40, 0);
+  const e1 = { id: 'a', title: '考试A', date: '2026-12-26', time: '10:00', remindBeforeMin: 30, done: false };
+  const e2 = { id: 'b', title: '实验B', date: '2026-12-26', time: '10:30', remindBeforeMin: 60, done: false };
+  const e3 = { id: 'c', title: '已完成C', date: '2026-12-26', time: '09:50', remindBeforeMin: 30, done: true };
+
+  const first = getDueDepartureReminders([e2, e1, e3], {}, now);
+  assert.equal(first.length, 2);
+  assert.equal(first[0].event.id, 'a');
+  assert.equal(first[1].event.id, 'b');
+
+  const pushedMap = { [first[0].dedupeKey]: now.getTime() };
+  const second = getDueDepartureReminders([e2, e1, e3], pushedMap, now);
+  assert.equal(second.length, 1);
+  assert.equal(second[0].event.id, 'b');
+});
+
+test('exportEventsToIcs 支持自定义 remindBeforeMin 与全天 08:00 闹钟', () => {
+  const icsTimed = exportSingleEventToIcs({
+    id: 'evt_t1',
+    title: '英语六级',
+    date: '2026-12-26',
+    time: '09:00',
+    remindBeforeMin: 60
+  });
+  assert.ok(icsTimed.includes('TRIGGER:-PT60M'));
+
+  const icsDefault = exportSingleEventToIcs({
+    id: 'evt_t2',
+    title: '组会',
+    date: '2026-12-26',
+    time: '14:00'
+  });
+  assert.ok(icsDefault.includes('TRIGGER:-PT30M'));
+
+  const icsAllDay = exportSingleEventToIcs({
+    id: 'evt_t3',
+    title: '交表格',
+    date: '2026-12-26',
+    time: ''
+  });
+  assert.ok(icsAllDay.includes('TRIGGER;RELATED=START:PT8H'));
 });
 
 test('parseEventsFromText 支持口语中文时间、简称教室与无标点物品拆分', () => {
